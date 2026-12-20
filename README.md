@@ -53,7 +53,9 @@ History is off at first launch. Recording checks the pasteboard every 350 ms and
 - New images and large copies wait in memory while checked. The same rules cover text recognized by Apple Vision before it is shortened for search. A match skips the entire copy, including its preview and any other selected Finder images. Turning off recording or quitting discards pending checks.
 - Detection is best effort. An unsupported format, an unreadable file or an OCR error can leave a sensitive item in history. Only eligible Finder image selections are opened for recognition. If you need to keep something out of history, pause recording before copying it.
 
-If ClipboardZen can’t read all the image text, a warning appears in the picker and in **Privacy**. A triangle marks each affected copy. It can still be in history even if search misses it. Choose **Pause** in the picker to stop recording, review the marked items, and remove any unwanted clip with Command-Delete. A successful check that finds no text shows no warning.
+If the standard image check fails, ClipboardZen tries Apple Vision’s fast mode once on your Mac. Fast mode can still find searchable words and flag sensitive text, but supports fewer languages. A warning in the picker and **Privacy** tells you when the check was incomplete. A triangle marks each affected copy, including any saved after a partial scan.
+
+An image can remain in history even if search misses it. Choose **Pause** in the picker to stop recording, review the marked items, and remove any unwanted clip with Command-Delete. A successful standard check that finds no text shows no warning.
 
 Right-click the menu bar icon and choose **Pause for 10 Minutes** or **Pause Until Resumed**. You can still search history. The pause survives relaunch. Resume from the menu, picker or settings. Only copies made after recording resumes are eligible.
 

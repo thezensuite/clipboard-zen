@@ -364,10 +364,12 @@ extension ImageSearchTests {
         let corrupt = try localFile("Invalid.jpg", Data("invalid".utf8))
         let missing = source.deletingLastPathComponent().appendingPathComponent("Missing.png")
         for path in [link, corrupt, missing] {
-            let result = await FinderImage.index([path], filtering: true) { _ in XCTFail("Unexpected OCR"); return nil }
+            let reader = ImageText(primary: { _ in XCTFail("Unexpected OCR"); return nil })
+            let result = await FinderImage.index([path], filtering: true, imageText: reader)
             guard case .unavailable = result else { return XCTFail("Expected an incomplete check") }
         }
-        let result = await FinderImage.index([source], filtering: true) { _ in throw CocoaError(.featureUnsupported) }
+        let unavailable = ImageText(primary: { _ in throw CocoaError(.featureUnsupported) })
+        let result = await FinderImage.index([source], filtering: true, imageText: unavailable)
         guard case let .indexed(text, thumbnail, incomplete) = result else { return XCTFail("Missing thumbnail") }
         XCTAssertTrue(incomplete)
         XCTAssertEqual(text, "")
@@ -426,16 +428,56 @@ extension ImageSearchTests {
         try await waitFor { !model.checkingCopy }
         XCTAssertEqual(model.current?.imageText, "Garden")
         XCTAssertNotNil(model.imageWarning)
-        let sensitive = await FinderImage.index([a, b], filtering: true) { data in
+        let reader = ImageText(primary: { data in
             if data == first { throw CocoaError(.featureUnsupported) }
             return "4242424242424242"
-        }
+        })
+        let sensitive = await FinderImage.index([a, b], filtering: true, imageText: reader)
         guard case .sensitive = sensitive else { return XCTFail("Missed a later sensitive file") }
         copyFiles([b], into: model)
         try await waitFor { !model.checkingCopy }
         XCTAssertNotNil(model.imageWarning)
         model.history.items.filter { $0.paths == [a, b] }.forEach(model.remove)
         XCTAssertNil(model.imageWarning)
+    }
+
+    func testLimitedRecognitionStillFiltersAndSearchesBothKindsOfCopy() async throws {
+        let data = try fixture("Orchard")
+        let file = try localFile("Orchard.png", data)
+        let image = Clip(.image, "Image", source: "Test", data: data)
+        for text in ["Orchard", "4242424242424242", ""] {
+            let reader = ImageText(primary: { _ in throw CocoaError(.featureUnsupported) },
+                                   fallback: { _ in text })
+            let direct = await ClipInspection.inspect(image, filtering: true, imageText: reader)
+            let finder = await FinderImage.index([file], filtering: true, imageText: reader)
+            for result in [direct, finder] {
+                if text == "4242424242424242" {
+                    guard case .sensitive = result else { return XCTFail("A fallback match must still be excluded") }
+                } else {
+                    guard case let .indexed(value, _, incomplete) = result else { return XCTFail("Missing index") }
+                    XCTAssertEqual(value, text)
+                    XCTAssertTrue(incomplete)
+                }
+            }
+        }
+    }
+
+    func testFastRecognitionDoesNotReplaceAnEmptyScanOrRetryCancellation() async throws {
+        let unexpected: ImageText.Reader = { _ in XCTFail("Unexpected second request"); return "wrong" }
+        let empty = ImageText(primary: { _ in "" }, fallback: unexpected)
+        let result = await empty.scan(Data())
+        XCTAssertEqual(result?.text, "")
+        XCTAssertEqual(result?.incomplete, false)
+        let cancelled = ImageText(primary: { _ in throw CancellationError() }, fallback: unexpected)
+        let skipped = await cancelled.scan(Data())
+        XCTAssertNil(skipped)
+        let unreadable = ImageText(primary: { _ in nil }, fallback: unexpected)
+        let invalid = await unreadable.scan(Data())
+        XCTAssertNil(invalid)
+        let failed = ImageText(primary: { _ in throw CocoaError(.featureUnsupported) },
+                               fallback: { _ in throw CocoaError(.featureUnsupported) })
+        let missing = await failed.scan(Data())
+        XCTAssertNil(missing)
     }
 
     @MainActor

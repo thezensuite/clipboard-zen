@@ -84,7 +84,7 @@ final class Model: ObservableObject {
     private var vault: Vault?
     private var reader: ClipboardReader?
     private var saveTimer: Timer?
-    private let recognize: (Data) async throws -> String?
+    private let imageText: ImageText
     // Unchecked copies are never part of History, even for a forced save or a pin.
     private var pendingChecks: [Clip] = [] {
         didSet {
@@ -102,9 +102,9 @@ final class Model: ObservableObject {
     init(defaults: UserDefaults? = .standard, storageID: String? = Bundle.main.bundleIdentifier,
          demo: Bool = false,
          openVault: @escaping (String?, Bool) throws -> Vault? = Vault.open,
-         recognize: @escaping (Data) async throws -> String? = ImageText.recognize,
+         recognize: ImageText.Reader? = nil,
          makeReader: @escaping () -> ClipboardReader = { ClipboardReader(.general) }) {
-        self.recognize = recognize
+        self.imageText = recognize.map { ImageText(primary: $0) } ?? .live
         self.openVault = openVault
         self.makeReader = makeReader
         self.demo = demo
@@ -277,9 +277,9 @@ final class Model: ObservableObject {
         }) else { return }
         let id = clip.id
         let filtering = pending != nil || ignoreSensitiveContent
-        let task = Task(priority: .utility) { @MainActor [weak self, recognize] in
+        let task = Task(priority: .utility) { @MainActor [weak self, imageText] in
             guard !Task.isCancelled else { return }
-            let result = await ClipInspection.inspect(clip, filtering: filtering, recognize: recognize)
+            let result = await ClipInspection.inspect(clip, filtering: filtering, imageText: imageText)
             guard let self, !Task.isCancelled else { return }
             self.pendingFiles.remove(id)
             self.inspectionTask = nil

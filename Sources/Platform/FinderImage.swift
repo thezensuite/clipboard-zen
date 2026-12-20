@@ -13,7 +13,7 @@ enum FinderImage {
         }
     }
 
-    static func index(_ paths: [URL], filtering: Bool, recognize: (Data) async throws -> String?) async -> ClipInspection {
+    static func index(_ paths: [URL], filtering: Bool, imageText: ImageText) async -> ClipInspection {
         guard accepts(paths) else { return .original }
         var thumbnail: Data?
         var lines = ""
@@ -25,10 +25,12 @@ enum FinderImage {
                 continue
             }
             if thumbnail == nil { thumbnail = preview }
-            guard let text = try? await recognize(data) else {
+            guard let scan = await imageText.scan(data) else {
                 incomplete = true
                 continue
             }
+            if scan.incomplete { incomplete = true }
+            let text = scan.text
             if !text.isEmpty {
                 // Check the whole selection, even after the search index is full.
                 if filtering && SensitiveContent.matches(text) { return .sensitive }
