@@ -44,6 +44,15 @@ struct ClipPicker: View {
                     Button(model.message, action: model.settings).foregroundStyle(.orange)
                 } else if model.pauseUntil != nil {
                     Button(model.recordingStatus + " · Resume", action: model.resume).foregroundStyle(.orange)
+                } else if let pending = model.pendingImage {
+                    HStack(spacing: 10) {
+                        Text(pending.fileCount > 1 ? "Checking \(pending.fileCount) files…" :
+                             pending.fileCount == 1 ? "Checking file…" : "Checking image…")
+                            .foregroundStyle(.secondary)
+                        Button("Skip Copy") { model.skipPendingImage(pending.id) }
+                            .buttonStyle(.bordered)
+                            .help("Keep this entire copy out of history without changing the clipboard.")
+                    }.id(pending.id)
                 } else if model.checkingCopy {
                     Text("Checking new copy…").foregroundStyle(.secondary)
                 } else if !model.capture && !model.demo {
