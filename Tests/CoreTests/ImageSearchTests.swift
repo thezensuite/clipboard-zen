@@ -569,6 +569,101 @@ extension ImageSearchTests {
     }
 
     @MainActor
+    func testTextChecksDoNotWaitForVisionOrExposeSensitiveCopies() async throws {
+        var release: CheckedContinuation<String?, Never>?
+        let model = makeModel { @MainActor _ in await withCheckedContinuation { release = $0 } }
+        defer { release?.resume(returning: nil); model.finish() }
+        model.setRecording(true)
+        board.clearContents()
+        XCTAssertTrue(board.setData(try fixture("First image"), forType: .png))
+        model.poll(now: Date()) { ("Canvas", "test.canvas") }
+        try await waitFor { release != nil }
+        XCTAssertEqual(model.pendingImage?.fileCount, 0)
+        XCTAssertTrue(model.emptyHint.contains("checks finish"))
+        let long = String(repeating: "sample sentence ", count: 1600)
+        let link = "https://example.org/" + String(repeating: "a", count: 20000)
+        for text in [long, long + "\n4242 4242 4242 4242", link, "Short"] {
+            board.clearContents()
+            XCTAssertTrue(board.setString(text, forType: .string))
+            model.poll(now: Date()) { ("Editor", "test.editor") }
+        }
+        try await waitFor { model.results.contains { $0.text == link } }
+        XCTAssertTrue(model.checkingCopy)
+        XCTAssertEqual(model.results.map(\.text), ["Short", link, long])
+        model.selected = try XCTUnwrap(model.results.last?.id)
+        release?.resume(returning: "First image")
+        release = nil
+        try await waitFor { !model.checkingCopy }
+        XCTAssertEqual(model.results.map(\.kind), [.text, .link, .text, .image])
+        XCTAssertEqual(model.current?.text, long)
+        XCTAssertNil(model.pendingImage)
+        XCTAssertEqual(board.string(forType: .string), "Short")
+    }
+
+    @MainActor
+    func testSkipTargetsOnePendingFinderGroupAndIgnoresLateResults() async throws {
+        let first = try localFile("First.png", fixture("First"))
+        let other = try localFile("Second.png", fixture("Second"))
+        var held: [CheckedContinuation<String?, Never>] = []
+        let model = makeModel { @MainActor _ in await withCheckedContinuation { held.append($0) } }
+        defer { held.forEach { $0.resume(returning: nil) }; model.finish() }
+        model.setRecording(true)
+        board.clearContents()
+        XCTAssertTrue(board.setString("Keep", forType: .string))
+        model.poll(now: Date()) { ("Editor", "test.editor") }
+        model.pin(try XCTUnwrap(model.current))
+        copyFiles([first, other], into: model)
+        try await waitFor { held.count == 1 }
+        let group = try XCTUnwrap(model.pendingImage)
+        XCTAssertEqual(group.fileCount, 2)
+        let later = try fixture("Later")
+        board.clearContents()
+        XCTAssertTrue(board.setData(later, forType: .png))
+        model.poll(now: Date()) { ("Canvas", "test.canvas") }
+        model.skipPendingImage(group.id)
+        try await waitFor { held.count == 2 }
+        let next = try XCTUnwrap(model.pendingImage)
+        XCTAssertNotEqual(next.id, group.id)
+        model.skipPendingImage(group.id)
+        held.removeFirst().resume(returning: "Late")
+        await Task.yield()
+        XCTAssertEqual(model.pendingImage?.id, next.id)
+        XCTAssertEqual(model.results.map(\.text), ["Keep"])
+        held.removeFirst().resume(returning: "Later")
+        try await waitFor { !model.checkingCopy }
+        XCTAssertEqual(board.data(forType: .png), later)
+        XCTAssertNil(model.pendingImage)
+        model.finish()
+        let vault = try Vault(root: root, bundle: "fixture") { _, _ in key }
+        let saved = try vault.load().items
+        XCTAssertEqual(saved.map(\.kind), [.text, .image])
+        XCTAssertEqual(saved.first?.pinned, true)
+        XCTAssertEqual(saved.last?.imageText, "Later")
+    }
+
+    @MainActor
+    func testDroppingOldestPendingImageKeepsNewTextCheckAndItsBudget() async throws {
+        var release: CheckedContinuation<String?, Never>?
+        let model = makeModel { @MainActor _ in await withCheckedContinuation { release = $0 } }
+        defer { release?.resume(returning: nil); model.finish() }
+        model.setRecording(true)
+        model.limit = 1
+        board.clearContents()
+        XCTAssertTrue(board.setData(try fixture("Old"), forType: .png))
+        model.poll(now: Date()) { ("Canvas", "test.canvas") }
+        try await waitFor { release != nil }
+        let long = String(repeating: "new copy ", count: 2400)
+        board.clearContents()
+        XCTAssertTrue(board.setString(long, forType: .string))
+        model.poll(now: Date()) { ("Editor", "test.editor") }
+        XCTAssertNil(model.pendingImage)
+        release?.resume(returning: "Stale")
+        release = nil
+        try await waitFor { !model.checkingCopy }
+        XCTAssertEqual(model.results.map(\.text), [long])
+    }
+
+    @MainActor
     func testClearDiscardsPendingCopyEvenIfOCRFinishesLate() async throws {
         var release: CheckedContinuation<String?, Never>?
         let model = makeModel { @MainActor _ in await withCheckedContinuation { release = $0 } }

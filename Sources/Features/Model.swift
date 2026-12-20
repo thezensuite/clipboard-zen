@@ -84,6 +84,7 @@ final class Model: ObservableObject {
     var filtering: Bool { !query.isEmpty || filter != "All" }
     var emptyHint: String {
         if filtering { return "Try another search or filter." }
+        if recording && checkingCopy { return "Copies stay out of history until their checks finish." }
         if recording { return "Copy something to get started." }
         if pauseUntil != nil { return "New copies are not being saved. Choose Resume to start again." }
         if demo || !message.isEmpty { return "New copies are not being saved." }
@@ -102,10 +103,20 @@ final class Model: ObservableObject {
     private var pendingChecks: [Clip] = [] {
         didSet {
             if oldValue.isEmpty != pendingChecks.isEmpty { checkingCopy = !pendingChecks.isEmpty }
+            let next = pendingChecks.first { $0.kind == .image || $0.kind == .files }
+            if pendingImage?.id != next?.id {
+                pendingImage = next.map { PendingImage(id: $0.id, fileCount: $0.paths.count) }
+            }
         }
     }
+    struct PendingImage {
+        let id: UUID
+        let fileCount: Int
+    }
+    @Published private(set) var pendingImage: PendingImage?
     @Published private(set) var checkingCopy = false
-    private var inspectionTask: (id: UUID, task: Task<Void, Never>)?
+    private enum Worker { case text, media }
+    private var inspections: [Worker: (id: UUID, task: Task<Void, Never>)] = [:]
     // Never open paths from old archives just because the user launches the app.
     private var pendingFiles = Set<UUID>()
     private var failedImages = Set<UUID>()
@@ -216,7 +227,7 @@ final class Model: ObservableObject {
         }
         history.insert(clip)
         if clip.kind == .files, let id = history.items.first?.id {
-            if inspectionTask?.id == id { stopInspection() }
+            stopInspection(id)
             pendingFiles.remove(id)
             if clip.bundle == "com.apple.finder" { pendingFiles.insert(id) }
         }
@@ -234,8 +245,8 @@ final class Model: ObservableObject {
         lastPrune = now
         guard vault != nil else { return }
         trimPendingChecks()
-        if let id = inspectionTask?.id, !pendingChecks.contains(where: { $0.id == id }),
-           !history.items.contains(where: { $0.id == id }) { stopInspection() }
+        for (id, _) in inspections.values where !pendingChecks.contains(where: { $0.id == id })
+            && !history.items.contains(where: { $0.id == id }) { stopInspection(id) }
         if !pendingFiles.isEmpty { pendingFiles.formIntersection(history.items.map(\.id)) }
         if !failedImages.isEmpty { failedImages.formIntersection(history.items.map(\.id)) }
         saveTimer?.invalidate()
@@ -252,9 +263,19 @@ final class Model: ObservableObject {
         saveTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in self?.save() }
     }
 
-    private func stopInspection() {
-        inspectionTask?.task.cancel()
-        inspectionTask = nil
+    private func stopInspection(_ id: UUID? = nil) {
+        for (worker, active) in inspections where id == nil || active.id == id {
+            inspections[worker] = nil
+            active.task.cancel()
+        }
+    }
+
+    // The button targets the copy it displayed, even if a check finishes during a click.
+    func skipPendingImage(_ id: UUID) {
+        guard recording, !finished, pendingImage?.id == id else { return }
+        stopInspection(id)
+        pendingChecks.removeAll { $0.id == id }
+        inspectNextCopy()
     }
 
     func discardPendingCopies() {
@@ -264,8 +285,8 @@ final class Model: ObservableObject {
     }
 
     private func cancelPendingFiles(at paths: [URL]) {
-        if let id = inspectionTask?.id, pendingChecks.contains(where: { $0.id == id && $0.paths == paths }) {
-            stopInspection()
+        if let id = inspections[.media]?.id, pendingChecks.contains(where: { $0.id == id && $0.paths == paths }) {
+            stopInspection(id)
         }
         pendingChecks.removeAll { $0.paths == paths }
     }
@@ -275,29 +296,39 @@ final class Model: ObservableObject {
         var bytes = pendingChecks.reduce(0) { $0 + $1.bytes }
         while bytes > limits.bytes || pendingChecks.count > limits.count {
             let dropped = pendingChecks.removeFirst()
-            if inspectionTask?.id == dropped.id { stopInspection() }
+            stopInspection(dropped.id)
             bytes -= dropped.bytes
         }
     }
 
-    // One worker handles new copies first, then any missing archive search text.
+    // Keep one text check moving even if Vision is slow. Both workers share the
+    // pending count and byte limits, and only checked copies enter History.
     private func inspectNextCopy() {
-        guard recording, !finished, !demo, vault != nil, inspectionTask == nil else { return }
-        let pending = pendingChecks.first
+        guard recording, !finished, !demo, vault != nil else { return }
+        if inspections[.text] == nil,
+           let text = pendingChecks.first(where: { $0.kind == .text || $0.kind == .link }) {
+            inspect(text, worker: .text, pending: true)
+        }
+        guard inspections[.media] == nil else { return }
+        let pending = pendingChecks.first { $0.id == pendingImage?.id }
         guard let clip = pending ?? history.items.first(where: {
             pendingFiles.contains($0.id) ||
                 ($0.kind == .image && $0.imageText == nil && $0.data != nil && !failedImages.contains($0.id))
         }) else { return }
+        inspect(clip, worker: .media, pending: pending != nil)
+    }
+
+    private func inspect(_ clip: Clip, worker: Worker, pending: Bool) {
         let id = clip.id
-        let filtering = pending != nil || ignoreSensitiveContent
+        let filtering = pending || ignoreSensitiveContent
         let task = Task(priority: .utility) { @MainActor [weak self, imageText] in
             guard !Task.isCancelled else { return }
             let result = await ClipInspection.inspect(clip, filtering: filtering, imageText: imageText)
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.inspections[worker]?.id == id else { return }
             self.pendingFiles.remove(id)
-            self.inspectionTask = nil
+            self.inspections[worker] = nil
             defer { self.inspectNextCopy() }
-            if pending != nil {
+            if pending {
                 self.pendingChecks.removeAll { $0.id == id }
                 if case .sensitive = result { return }
                 var ready = clip
@@ -321,7 +352,7 @@ final class Model: ObservableObject {
             result.apply(to: &self.history.items[i])
             if self.saveTimer?.isValid != true { self.scheduleSave(after: 5) }
         }
-        inspectionTask = (id, task)
+        inspections[worker] = (id, task)
     }
 
     private func keepSelection() {
