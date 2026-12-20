@@ -167,7 +167,10 @@ class DeliveryTests(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_dispatch'", delivery)
         self.assertIn("needs.validate.result == 'success'", delivery)
         self.assertIn(r.REPO, delivery)
-        self.assertEqual(re.findall(r"secrets\.(\w+)", delivery), ["ZEN_APPLE_ENVELOPE_V1"])
+        secrets = ["ZEN_APPLE_ENVELOPE_V1", "ZEN_APPLE_RELEASE_KEY_V1", "SPARKLE_PRIVATE_KEY"]
+        self.assertEqual(re.findall(r"secrets\.(\w+)", delivery), secrets)
+        for key in secrets:
+            self.assertIn(key + ": ${{ secrets." + key + " }}", delivery)
 
         plugin = (wf / "plugin.yml").read_text()
         before, rest = plugin.split("\n  sign:\n")
