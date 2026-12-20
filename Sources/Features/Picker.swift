@@ -47,7 +47,7 @@ struct ClipPicker: View {
                 } else if model.checkingCopy {
                     Text("Checking new copy…").foregroundStyle(.secondary)
                 } else if !model.capture && !model.demo {
-                    Button("Recording off · Open settings", action: model.settings).foregroundStyle(.orange)
+                    Button(model.recordingStatus + " · Open settings", action: model.settings).foregroundStyle(.orange)
                 }
                 if let warning = model.imageWarning {
                     HStack(spacing: 8) {
@@ -68,11 +68,18 @@ struct ClipPicker: View {
                 let clips = model.results
                 let active = model.selected.flatMap { id in clips.first { $0.id == id } } ?? clips.first
                 if clips.isEmpty {
-                    let empty = model.query.isEmpty && model.filter == "All"
-                    let hint = model.recording ? "Copy something to get started." : "New copies are not being saved."
-                    ContentUnavailableView(empty ? "No clips yet" : "No results", systemImage: "doc.on.clipboard",
-                                           description: Text(empty ? hint : "Try another search or filter."))
-                        .frame(maxHeight: .infinity)
+                    ContentUnavailableView {
+                        Label(model.filtering ? "No results" : "No clips yet", systemImage: "doc.on.clipboard")
+                    } description: {
+                        Text(model.emptyHint)
+                    } actions: {
+                        if model.filtering {
+                            Button("Show All") {
+                                model.showAllClips()
+                                focus = true
+                            }.buttonStyle(.bordered)
+                        }
+                    }.frame(maxHeight: .infinity)
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
