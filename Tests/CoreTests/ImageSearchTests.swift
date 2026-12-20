@@ -365,16 +365,99 @@ extension ImageSearchTests {
         let missing = source.deletingLastPathComponent().appendingPathComponent("Missing.png")
         for path in [link, corrupt, missing] {
             let result = await FinderImage.index([path], filtering: true) { _ in XCTFail("Unexpected OCR"); return nil }
-            guard case .original = result else { return XCTFail("Read an ineligible image") }
+            guard case .unavailable = result else { return XCTFail("Expected an incomplete check") }
         }
         let result = await FinderImage.index([source], filtering: true) { _ in throw CocoaError(.featureUnsupported) }
-        guard case let .indexed(text, thumbnail) = result else { return XCTFail("Missing thumbnail") }
+        guard case let .indexed(text, thumbnail, incomplete) = result else { return XCTFail("Missing thumbnail") }
+        XCTAssertTrue(incomplete)
         XCTAssertEqual(text, "")
         XCTAssertNotNil(thumbnail)
     }
 }
 
 extension ImageSearchTests {
+    @MainActor
+    func testImageWarningFollowsAffectedCopiesAcrossRestartAndRemoval() async throws {
+        let pixels = try fixture("Synthetic sample")
+        let path = try localFile("PrivateFixture.png", pixels)
+        let model = makeModel { _ in throw CocoaError(.featureUnsupported) }
+        model.setRecording(true)
+        board.clearContents()
+        XCTAssertTrue(board.setData(pixels, forType: .png))
+        model.poll(now: Date()) { ("Canvas", "test.canvas") }
+        try await waitFor { !model.checkingCopy }
+        let original = try XCTUnwrap(model.current)
+        XCTAssertNil(original.imageText)
+        XCTAssertEqual(original.imageCheckIncomplete, true)
+        XCTAssertTrue(try XCTUnwrap(model.imageWarning).contains("sensitive"))
+        copyFiles([path], into: model)
+        try await waitFor { !model.checkingCopy }
+        let file = try XCTUnwrap(model.current)
+        XCTAssertEqual(file.paths, [path])
+        XCTAssertNotNil(file.fileThumbnail)
+        XCTAssertEqual(file.imageCheckIncomplete, true)
+        XCTAssertFalse(try XCTUnwrap(model.imageWarning).contains(path.lastPathComponent))
+        model.pause(until: .distantFuture)
+        XCTAssertFalse(model.recording)
+        model.finish()
+
+        let reopened = makeModel { _ in XCTFail("Recording is off"); return nil }
+        defer { reopened.finish() }
+        XCTAssertTrue(reopened.loadHistory(create: false))
+        XCTAssertNotNil(reopened.imageWarning)
+        reopened.remove(file)
+        XCTAssertNotNil(reopened.imageWarning)
+        reopened.remove(original)
+        XCTAssertNil(reopened.imageWarning)
+    }
+
+    @MainActor
+    func testFinderPartialFailureKeepsGoodTextAndChecksTheRestOfTheGroup() async throws {
+        let first = try fixture("First")
+        let a = try localFile("First.png", first)
+        let b = try localFile("Second.png", fixture("Second"))
+        let model = makeModel { data in
+            if data == first { throw CocoaError(.featureUnsupported) }
+            return "Garden"
+        }
+        defer { model.finish() }
+        model.setRecording(true)
+        copyFiles([a, b], into: model)
+        try await waitFor { !model.checkingCopy }
+        XCTAssertEqual(model.current?.imageText, "Garden")
+        XCTAssertNotNil(model.imageWarning)
+        let sensitive = await FinderImage.index([a, b], filtering: true) { data in
+            if data == first { throw CocoaError(.featureUnsupported) }
+            return "4242424242424242"
+        }
+        guard case .sensitive = sensitive else { return XCTFail("Missed a later sensitive file") }
+        copyFiles([b], into: model)
+        try await waitFor { !model.checkingCopy }
+        XCTAssertNotNil(model.imageWarning)
+        model.history.items.filter { $0.paths == [a, b] }.forEach(model.remove)
+        XCTAssertNil(model.imageWarning)
+    }
+
+    @MainActor
+    func testBlankScanIsNotAnErrorAndSuccessfulRecopyClearsWarning() async throws {
+        let pixels = try fixture("Blank")
+        let path = try localFile("Sample.png", pixels)
+        let model = makeModel { $0 == pixels ? nil : "" }
+        defer { model.finish() }
+        model.setRecording(true)
+        copyFiles([path], into: model)
+        try await waitFor { !model.checkingCopy }
+        XCTAssertNotNil(model.imageWarning)
+        model.pin(try XCTUnwrap(model.current))
+        try fixture("Other").write(to: path)
+        copyFiles([path], into: model)
+        try await waitFor { !model.checkingCopy }
+        XCTAssertEqual(model.history.items.count, 1)
+        XCTAssertEqual(model.current?.pinned, true)
+        XCTAssertEqual(model.current?.imageText, "")
+        XCTAssertNil(model.imageWarning)
+    }
+
     @MainActor
     func testSensitiveImageNeverEntersPickerOrArchiveEvenDuringForcedSave() async throws {
         let started = expectation(description: "Waiting for recognition")

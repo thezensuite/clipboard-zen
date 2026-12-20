@@ -17,11 +17,19 @@ enum FinderImage {
         guard accepts(paths) else { return .original }
         var thumbnail: Data?
         var lines = ""
+        var incomplete = false
         for path in paths {
             guard !Task.isCancelled else { return .original }
-            guard let data = readLocal(path), let preview = makeThumbnail(data) else { continue }
+            guard let data = readLocal(path), let preview = makeThumbnail(data) else {
+                incomplete = true
+                continue
+            }
             if thumbnail == nil { thumbnail = preview }
-            if let text = try? await recognize(data), !text.isEmpty {
+            guard let text = try? await recognize(data) else {
+                incomplete = true
+                continue
+            }
+            if !text.isEmpty {
                 // Check the whole selection, even after the search index is full.
                 if filtering && SensitiveContent.matches(text) { return .sensitive }
                 if lines.count < 4096 {
@@ -31,8 +39,9 @@ enum FinderImage {
                 if !filtering && lines.count >= 4096 { break }
             }
         }
-        guard let thumbnail, !Task.isCancelled else { return .original }
-        return .indexed(lines, thumbnail)
+        guard !Task.isCancelled else { return .original }
+        guard let thumbnail else { return .unavailable }
+        return .indexed(lines, thumbnail, incomplete: incomplete)
     }
 
     static func eligible(_ info: stat, volumeFlags: UInt32) -> Bool {

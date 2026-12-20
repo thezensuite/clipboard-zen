@@ -18,6 +18,9 @@ public struct Clip: Codable, Identifiable {
     // Optional for pre-OCR archives. An empty string means recognition found no text.
     // Like source, this is search metadata and must never displace clipboard content.
     public private(set) var imageText: String?
+    // Stored with the clip so a failed check stays visible after a restart.
+    // Older archives and completed checks have no warning.
+    public var imageCheckIncomplete: Bool?
 
     // File clips remain references. The encrypted thumbnail is only for the picker.
     public private(set) var fileThumbnail: Data?

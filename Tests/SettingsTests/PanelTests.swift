@@ -7,6 +7,37 @@ import ZenSystem
 
 final class PanelTests: XCTestCase {
     @MainActor
+    func testPinActionTracksSelectionAndPinnedFilter() throws {
+        let model = Model(defaults: nil, openVault: { _, _ in nil })
+        let clip = Clip(.text, "Sample", source: "Fixture")
+        model.history.items = [clip]
+        XCTAssertEqual(model.current?.pinAction, "Pin")
+        model.pin(clip)
+        XCTAssertEqual(model.current?.pinAction, "Unpin")
+        model.filter = "Pinned"
+        XCTAssertEqual(model.current?.pinAction, "Unpin")
+        model.pin(try XCTUnwrap(model.current))
+        XCTAssertNil(model.current)
+        model.filter = "All"
+        XCTAssertEqual(model.current?.pinAction, "Pin")
+    }
+
+    @MainActor
+    func testIncompleteImageNoticeWithPauseAndPreview() throws {
+        let model = Model(defaults: nil, openVault: { _, _ in nil })
+        var copy = Clip(.image, "Image", source: "Fixture")
+        copy.imageCheckIncomplete = true
+        model.history.items = [copy]
+        model.capture = true
+        for dark in [false, true] {
+            try render(ClipPicker(model: model), "incomplete-image", dark)
+        }
+        model.pause(until: .distantFuture)
+        model.preview = true
+        try render(ClipPicker(model: model), "incomplete-paused", false)
+    }
+
+    @MainActor
     func testReviewAndPausedViewsWithSyntheticClips() throws {
         let model = Model(defaults: nil, openVault: { _, _ in nil })
         let services = ZenServices(previewLogin: .off, trusted: false, updates: .unavailable)
