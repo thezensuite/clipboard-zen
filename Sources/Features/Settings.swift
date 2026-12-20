@@ -90,6 +90,10 @@ struct Settings: View {
     @ViewBuilder var privacy: some View {
         Section {
             Toggle("Ignore sensitive content", isOn: $model.ignoreSensitiveContent)
+            if let warning = model.imageWarning {
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } footer: {
             ZenHint("Checks new text and images for API keys, private keys and card numbers. Some secrets may still be saved.")
         }

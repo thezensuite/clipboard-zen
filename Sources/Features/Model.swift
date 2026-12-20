@@ -55,6 +55,12 @@ final class Model: ObservableObject {
     }
     var mayHaveUnloadedHistory: Bool { vault == nil && defaults?.object(forKey: "capture") != nil }
     var recording: Bool { capture && pauseUntil == nil }
+    var imageWarning: String? {
+        guard history.items.contains(where: { $0.imageCheckIncomplete == true }) else { return nil }
+        return ignoreSensitiveContent
+            ? "Some saved images couldn’t be fully checked. Search and sensitive text detection may miss content."
+            : "Some saved images couldn’t be fully read. Image search may miss results."
+    }
     var recordingStatus: String {
         guard let until = pauseUntil else { return capture ? "Recording locally" : "Recording off" }
         if until == .distantFuture { return "Recording paused" }
@@ -78,7 +84,7 @@ final class Model: ObservableObject {
     private var vault: Vault?
     private var reader: ClipboardReader?
     private var saveTimer: Timer?
-    private let recognize: (Data) async throws -> String?
+    private let imageText: ImageText
     // Unchecked copies are never part of History, even for a forced save or a pin.
     private var pendingChecks: [Clip] = [] {
         didSet {
@@ -96,9 +102,9 @@ final class Model: ObservableObject {
     init(defaults: UserDefaults? = .standard, storageID: String? = Bundle.main.bundleIdentifier,
          demo: Bool = false,
          openVault: @escaping (String?, Bool) throws -> Vault? = Vault.open,
-         recognize: @escaping (Data) async throws -> String? = ImageText.recognize,
+         recognize: ImageText.Reader? = nil,
          makeReader: @escaping () -> ClipboardReader = { ClipboardReader(.general) }) {
-        self.recognize = recognize
+        self.imageText = recognize.map { ImageText(primary: $0) } ?? .live
         self.openVault = openVault
         self.makeReader = makeReader
         self.demo = demo
@@ -271,9 +277,9 @@ final class Model: ObservableObject {
         }) else { return }
         let id = clip.id
         let filtering = pending != nil || ignoreSensitiveContent
-        let task = Task(priority: .utility) { @MainActor [weak self, recognize] in
+        let task = Task(priority: .utility) { @MainActor [weak self, imageText] in
             guard !Task.isCancelled else { return }
-            let result = await ClipInspection.inspect(clip, filtering: filtering, recognize: recognize)
+            let result = await ClipInspection.inspect(clip, filtering: filtering, imageText: imageText)
             guard let self, !Task.isCancelled else { return }
             self.pendingFiles.remove(id)
             self.inspectionTask = nil
@@ -282,9 +288,7 @@ final class Model: ObservableObject {
                 self.pendingChecks.removeAll { $0.id == id }
                 if case .sensitive = result { return }
                 var ready = clip
-                if case let .indexed(text, thumbnail) = result {
-                    ready.indexImageText(text, fileThumbnail: thumbnail)
-                }
+                result.apply(to: &ready)
                 self.keepSelection()
                 self.history.insert(ready)
                 if ready.kind == .image, ready.imageText == nil, let saved = self.history.items.first {
@@ -295,12 +299,13 @@ final class Model: ObservableObject {
             }
             // Never delete existing history on upgrade. Suppress sensitive backfill only.
             guard let i = self.history.items.firstIndex(where: { $0.id == id }) else { return }
-            guard case let .indexed(text, thumbnail) = result else {
+            if case .indexed = result {
+                self.keepSelection()
+            } else {
                 if clip.kind == .image { self.failedImages.insert(id) }
-                return
+                guard case .unavailable = result else { return }
             }
-            self.keepSelection()
-            self.history.items[i].indexImageText(text, fileThumbnail: thumbnail)
+            result.apply(to: &self.history.items[i])
             if self.saveTimer?.isValid != true { self.scheduleSave(after: 5) }
         }
         inspectionTask = (id, task)

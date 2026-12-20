@@ -2,6 +2,10 @@ import ZenUI
 import SwiftUI
 import History
 
+extension Clip {
+    var pinAction: String { pinned ? "Unpin" : "Pin" }
+}
+
 struct Symbol: View {
     let clip: Clip
     var body: some View {
@@ -45,6 +49,19 @@ struct ClipPicker: View {
                 } else if !model.capture && !model.demo {
                     Button("Recording off · Open settings", action: model.settings).foregroundStyle(.orange)
                 }
+                if let warning = model.imageWarning {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                        Text(warning).font(.callout).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        if model.recording {
+                            Button("Pause") { model.pause(until: .distantFuture) }
+                                .buttonStyle(.bordered).accessibilityLabel("Pause recording")
+                                .help("Pause until resumed")
+                        }
+                    }
+                }
                 if !model.pickerError.isEmpty {
                     Button(model.pickerError) { model.pickerError = "" }.foregroundStyle(.orange)
                 }
@@ -76,7 +93,7 @@ struct ClipPicker: View {
                         Label(model.preview ? "Hide" : "Preview", systemImage: model.query.isEmpty ? "space" : "arrow.right.to.line")
                     }
                     Spacer()
-                    Text("⌘P  Pin    ⌘⌫  Delete")
+                    Text("⌘P  \(active?.pinAction ?? "Pin")    ⌘⌫  Delete")
                 }.font(.callout).foregroundStyle(.secondary).padding(.horizontal, 5)
             }.padding(14).frame(width: 416)
             if model.preview {
@@ -115,13 +132,18 @@ struct ClipPicker: View {
                         }.font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
+                    if clip.imageCheckIncomplete == true {
+                        Image(systemName: "exclamationmark.triangle")
+                            .foregroundStyle(.orange).accessibilityLabel("Image check incomplete")
+                            .help("Some image text couldn’t be read.")
+                    }
                     if index < 9 { Text("⌘\(index + 1)").monospacedDigit().foregroundStyle(.secondary) }
                 }.contentShape(Rectangle())
             }
             Button { model.pin(clip) } label: {
                 Image(systemName: clip.pinned ? "pin.fill" : "pin")
                     .foregroundStyle(clip.pinned ? Color.orange : Color.secondary)
-            }.help(clip.pinned ? "Unpin" : "Pin")
+            }.accessibilityLabel(clip.pinAction).help(clip.pinAction)
         }.padding(.horizontal, 10).frame(height: 46)
             .background(active ? Color.accentColor.opacity(0.21) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
             .onHover { if $0 { model.selected = clip.id } }
