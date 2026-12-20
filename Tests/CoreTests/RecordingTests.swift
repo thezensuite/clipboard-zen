@@ -62,6 +62,29 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: before.location), sealed)
     }
 
+    func testEmptyHistoryPromptTracksCaptureAndFirstCopy() {
+        let model = newModel()
+        defer { model.finish() }
+        model.start()
+        XCTAssertTrue(model.emptyHint.contains("Save clipboard history"))
+        XCTAssertEqual(readerStarts, 0)
+        model.setRecording(true)
+        XCTAssertEqual(model.emptyHint, "Copy something to get started.")
+        model.pause(until: .distantFuture)
+        copy("Skipped")
+        XCTAssertTrue(model.emptyHint.contains("Resume"))
+        model.resume()
+        model.poll(now: Date()) { ("Editor", "test.editor") }
+        XCTAssertNil(model.current)
+        copy("First sample")
+        model.poll(now: Date()) { ("Editor", "test.editor") }
+        XCTAssertEqual(model.current?.text, "First sample")
+        model.filter = "Pinned"
+        XCTAssertNil(model.current)
+        model.showAllClips()
+        XCTAssertEqual(model.current?.text, "First sample")
+    }
+
     func testTimedPauseSurvivesRestartAndSkipsPausedCopies() throws {
         let now = Date()
         let model = newModel()

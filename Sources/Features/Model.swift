@@ -81,6 +81,19 @@ final class Model: ObservableObject {
         }
     }
     var current: Clip? { results.first { $0.id == selected } ?? results.first }
+    var filtering: Bool { !query.isEmpty || filter != "All" }
+    var emptyHint: String {
+        if filtering { return "Try another search or filter." }
+        if recording { return "Copy something to get started." }
+        if pauseUntil != nil { return "New copies are not being saved. Choose Resume to start again." }
+        if demo || !message.isEmpty { return "New copies are not being saved." }
+        return "New copies are not being saved. To start, turn on Save clipboard history in Settings."
+    }
+    func showAllClips() {
+        query = ""
+        filter = "All"
+        selected = nil
+    }
     private var vault: Vault?
     private var reader: ClipboardReader?
     private var saveTimer: Timer?
@@ -344,8 +357,14 @@ final class Model: ObservableObject {
         resize = {}
     }
     func pin(_ clip: Clip) {
-        guard deletion == nil else { return }
+        guard !finished, deletion == nil else { return }
         guard let i = history.items.firstIndex(where: { $0.id == clip.id }) else { return }
+        // Demo clips exist only in memory. Never open history or change retention for them.
+        if demo {
+            history.items[i].pinned.toggle()
+            selected = clip.id
+            return
+        }
         if history.items[i].pinned { apply(.unpin(clip.id)); return }
         history.items[i].pinned = true
         selected = clip.id

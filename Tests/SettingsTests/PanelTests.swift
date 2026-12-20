@@ -7,6 +7,59 @@ import ZenSystem
 
 final class PanelTests: XCTestCase {
     @MainActor
+    func testDemoPinRoundTripNeverOpensHistoryOrStartsAReader() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        var opened = false
+        var readerStarted = false
+        let model = Model(defaults: nil, demo: true, openVault: { _, _ in opened = true; return nil },
+                          makeReader: { readerStarted = true; return ClipboardReader(board) })
+        model.start()
+        var sample = Clip(.text, "Sample", source: "Fixture")
+        sample.pinned = true
+        model.history.items = [sample]
+        model.filter = "Pinned"
+        model.pin(sample)
+        XCTAssertNil(model.current)
+        XCTAssertNil(model.deletion)
+        model.showAllClips()
+        XCTAssertEqual(model.current?.pinAction, "Pin")
+        model.pin(try XCTUnwrap(model.current))
+        XCTAssertEqual(model.current?.pinAction, "Unpin")
+        XCTAssertFalse(model.recording)
+        XCTAssertFalse(opened)
+        XCTAssertFalse(readerStarted)
+    }
+
+    @MainActor
+    func testEmptyPickerGuidesRecordingAndReturnToAll() throws {
+        let model = Model(defaults: nil, openVault: { _, _ in nil })
+        XCTAssertEqual(model.recordingStatus, "Recording off")
+        XCTAssertTrue(model.emptyHint.contains("Save clipboard history"))
+        try render(ClipPicker(model: model), "empty-off", false)
+        for filter in ["Pinned", Kind.text.rawValue] {
+            model.filter = filter
+            XCTAssertTrue(model.filtering)
+            XCTAssertEqual(model.emptyHint, "Try another search or filter.")
+            model.showAllClips()
+            XCTAssertFalse(model.filtering)
+            XCTAssertFalse(model.capture)
+        }
+        model.capture = true
+        XCTAssertEqual(model.emptyHint, "Copy something to get started.")
+        model.pause(until: .distantFuture)
+        XCTAssertTrue(model.emptyHint.contains("Resume"))
+        model.history.items = [Clip(.text, "Sample", source: "Fixture")]
+        model.query = "missing"
+        model.filter = "Pinned"
+        XCTAssertTrue(model.results.isEmpty)
+        try render(ClipPicker(model: model), "empty-filter", true)
+        model.showAllClips()
+        XCTAssertEqual(model.current?.text, "Sample")
+        XCTAssertEqual(model.recordingStatus, "Recording paused")
+    }
+
+    @MainActor
     func testPinActionTracksSelectionAndPinnedFilter() throws {
         let model = Model(defaults: nil, openVault: { _, _ in nil })
         let clip = Clip(.text, "Sample", source: "Fixture")
