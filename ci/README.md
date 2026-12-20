@@ -8,31 +8,11 @@ Build and verify `ClipboardZen.app/Contents/MacOS/ClipboardZen` from `thezensuit
 
 1. Require a PR, resolved conversations and the three existing GitHub Actions matrix checks on main, including for administrators. Disable force pushes, deletion and direct pushes. For a solo maintainer zero external approvals allows merging your own PR. Require independent review if other people gain write access.
 2. Use an environment named `release` with only the branch `main` permitted. Do not add a tag pattern. Keep default workflow permissions read-only. Leave the repository variable `ZEN_AUTO_RELEASE` unset during setup.
-3. Review the release code on main. In this repository's **Settings → Environments → release** add the seven environment secrets below. Use a trusted Mac, the matching existing signing identity and the correct product key. Never put private values in Git, logs, a chat or a shell command argument.
+3. Review the pinned release workflow and Apple signing action. Grant this repository access to the selected-repository organization secret `ZEN_APPLE_ENVELOPE_V1`. Enroll the existing Apple identity on the trusted signing Mac. Keep `ZEN_APPLE_RELEASE_KEY_V1` and this product's original `SPARKLE_PRIVATE_KEY` in the main-only `release` environment. Never put private values in Git, logs, a chat or a shell argument.
 
-| Environment secret | Value |
-| --- | --- |
-| APPLE_P12_BASE64 | Base64 of a password-protected Developer ID Application certificate and private key exported as a single .p12 |
-| APPLE_P12_PASSWORD | Export password for that file |
-| APPLE_TEAM_ID | Ten-character Apple developer team identifier |
-| ASC_KEY_BASE64 | Base64 of the App Store Connect team API .p8 key authorized for notarization |
-| ASC_KEY_ID | API key ID |
-| ASC_ISSUER_ID | Team API issuer UUID |
-| SPARKLE_PRIVATE_KEY | Contents of the existing product's Sparkle export, without a second base64 encoding |
+The standalone workflow explicitly forwards all three secret names to the reusable workflow. Its signing job resolves both private keys from the protected environment in separate steps. The plugin job uses the same Apple action from the pinned SDK directory. Only the standalone update step receives Sparkle credentials.
 
-The local notarytool profile stays on your Mac. Choose a dedicated team API key with only the necessary access. On a trusted checkout compare the repository and public key before entering anything. Example commands for GitHub CLI follow. Set P12 and P8 to the local file paths. The other four values use hidden prompts.
-
-~~~sh
-set -euo pipefail
-repo=$(plutil -extract repository raw ZenApp.json)
-test "$(gh repo view --json nameWithOwner --jq .nameWithOwner)" = "$repo"
-echo "$repo"
-gh secret set APPLE_P12_BASE64 --repo "$repo" --env release < <(base64 < "$P12" | tr -d '\n')
-gh secret set ASC_KEY_BASE64 --repo "$repo" --env release < <(base64 < "$P8" | tr -d '\n')
-for field in APPLE_P12_PASSWORD APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID; do
-    gh secret set "$field" --repo "$repo" --env release
-done
-~~~
+Keep the existing Apple fields until a nonpublishing rehearsal of the migrated main commit passes signing, notarization, stapling, Gatekeeper and update verification. Both signers require the shared identity and cannot fall back to the individual Apple fields.
 
 The hosted workflow uses the existing release secret. A change to `sparkleSigningAccount` in ZenApp.json does not move local Keychain entries. Before signing locally, verify the configured account has the matching public key. Never generate a replacement. The following optional Bash example uses the pinned Sparkle tool from a trusted, resolved checkout. It exports this app's key only for the duration of the upload. Run it yourself once per product, only after verifying the target.
 
