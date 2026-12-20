@@ -122,15 +122,11 @@ jobs:
           curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o DeveloperIDG2CA.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
           echo 'f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  DeveloperIDG2CA.cer' | shasum -a 256 -c -
       - name: Sign and notarize the single module
-        working-directory: sdk
-        env:
-          APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
-          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: ci/sign.sh plugin
+        uses: thezensuite/zen-workflows/apple@5535746333f03e654aa33447d6c0096f1e2f9a6b
+        with:
+          directory: sdk
+          envelope: ${{ secrets.ZEN_APPLE_ENVELOPE_V1 }}
+          release-key: ${{ secrets.ZEN_APPLE_RELEASE_KEY_V1 }}
       - id: pack
         run: echo "digest=$(shasum -a 256 "$RUNNER_TEMP/$ZEN_ASSET" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - id: upload

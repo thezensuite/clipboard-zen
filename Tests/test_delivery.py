@@ -167,7 +167,20 @@ class DeliveryTests(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_dispatch'", delivery)
         self.assertIn("needs.validate.result == 'success'", delivery)
         self.assertIn(r.REPO, delivery)
-        self.assertEqual(delivery.count("secrets."), 7)
+        self.assertEqual(re.findall(r"secrets\.(\w+)", delivery), ["ZEN_APPLE_ENVELOPE_V1"])
+
+        plugin = (wf / "plugin.yml").read_text()
+        before, rest = plugin.split("\n  sign:\n")
+        signing, after = rest.split("\n  verify:\n")
+        self.assertNotIn("secrets.", before + after)
+        self.assertNotIn("secrets: inherit", plugin)
+        self.assertIn("environment: release", signing)
+        self.assertNotIn("contents: write", signing)
+        self.assertRegex(signing, r"uses: thezensuite/zen-workflows/apple@[0-9a-f]{40}\n")
+        self.assertIn("directory: sdk", signing)
+        self.assertEqual(re.findall(r"secrets\.(\w+)", signing),
+                         ["ZEN_APPLE_ENVELOPE_V1", "ZEN_APPLE_RELEASE_KEY_V1"])
+        self.assertLess(signing.index("shasum -a 256 candidate.dylib"), signing.index("zen-workflows/apple@"))
 
     def test_promote_only_the_current_signed_artifact(self):
         run = dict(event="workflow_dispatch", head_sha=self.sha, head_branch="main",

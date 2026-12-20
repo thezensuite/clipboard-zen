@@ -83,7 +83,7 @@ jobs:
           persist-credentials: false
       - id: source
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - uses: thezensuite/zen-workflows/app-ci@ea183f6c0b8427d3a5458c6e08ca6f9918f56d07
+      - uses: thezensuite/zen-workflows/app-ci@6ba0654d32034945e4c6722b84e64a9c7a0ccb5f
         with:
           major: ${{ matrix.major }}
           arch: arm64
@@ -108,15 +108,9 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: thezensuite/zen-workflows/.github/workflows/release.yml@ea183f6c0b8427d3a5458c6e08ca6f9918f56d07
+    uses: thezensuite/zen-workflows/.github/workflows/release.yml@6ba0654d32034945e4c6722b84e64a9c7a0ccb5f
     secrets:
-      APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
-      APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+      ZEN_APPLE_ENVELOPE_V1: ${{ secrets.ZEN_APPLE_ENVELOPE_V1 }}
     with:
       operation: ${{ inputs.operation }}
       expected_sha: ${{ inputs.expected_sha || github.sha }}
