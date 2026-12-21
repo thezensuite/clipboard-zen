@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: &sdk
           repository: thezensuite/zen-suite
-          ref: 79cfa54d8ef37342ca2d37cb297181f84481e4ef
+          ref: 9bb7c61f20b20bd4aced9889f2b406c105be58f2
           path: sdk
           persist-credentials: false
       - id: plan
@@ -122,7 +122,7 @@ jobs:
           curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o DeveloperIDG2CA.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
           echo 'f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  DeveloperIDG2CA.cer' | shasum -a 256 -c -
       - name: Sign and notarize the single module
-        uses: thezensuite/zen-workflows/apple@5535746333f03e654aa33447d6c0096f1e2f9a6b
+        uses: thezensuite/zen-workflows/apple@f1c45fcf02d84ea37a4c553cca1e77dc573654b2
         with:
           directory: sdk
           envelope: ${{ secrets.ZEN_APPLE_ENVELOPE_V1 }}
