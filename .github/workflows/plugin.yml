@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: &sdk
           repository: thezensuite/zen-suite
-          ref: 8063520d83658d0e048cba16ad6e52d375da7ff9
+          ref: b855df4ebce7fa44b3d26a5d324cd09b6e6c5430
           path: sdk
           persist-credentials: false
       - id: plan
@@ -118,7 +118,9 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           test "$(shasum -a 256 candidate.dylib | cut -d' ' -f1)" = "$DIGEST"
-          lipo candidate.dylib -verify_arch arm64 x86_64
+          for arch in arm64 x86_64; do
+              lipo candidate.dylib -verify_arch "$arch"
+          done
           curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o DeveloperIDG2CA.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
           echo 'f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  DeveloperIDG2CA.cer' | shasum -a 256 -c -
       - name: Sign and notarize the single module
@@ -163,7 +165,9 @@ jobs:
           set -euo pipefail
           test "$(shasum -a 256 "$RUNNER_TEMP/$ZEN_ASSET" | cut -d' ' -f1)" = "$DIGEST"
           ./build.sh
-          lipo "$RUNNER_TEMP/$ZEN_ASSET" -verify_arch arm64 x86_64
+          for arch in arm64 x86_64; do
+              lipo "$RUNNER_TEMP/$ZEN_ASSET" -verify_arch "$arch"
+          done
           codesign --verify --strict --all-architectures "$RUNNER_TEMP/$ZEN_ASSET"
           python3 -B ci/plugin.py smoke
 

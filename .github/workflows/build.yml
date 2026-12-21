@@ -103,7 +103,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: thezensuite/zen-suite
-          ref: 8063520d83658d0e048cba16ad6e52d375da7ff9
+          ref: b855df4ebce7fa44b3d26a5d324cd09b6e6c5430
           path: plugin-sdk
           persist-credentials: false
       - name: Exercise plugin download, load and settings

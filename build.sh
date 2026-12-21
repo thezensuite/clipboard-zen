@@ -29,13 +29,17 @@ for arch in arm64 x86_64; do
     cp "$bin/$product" "$stage/$arch"
 done
 lipo -create "$stage/arm64" "$stage/x86_64" -output "$exe"
-lipo "$exe" -verify_arch arm64 x86_64
+for arch in arm64 x86_64; do
+    lipo "$exe" -verify_arch "$arch"
+done
 sparkle=$(find .build/artifacts -type d -name Sparkle.xcframework -print -quit)
 test -n "$sparkle"
 mkdir -p "$app/Contents/Frameworks"
 ditto "$sparkle/macos-arm64_x86_64/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp "$(dirname "$sparkle")/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
-install -m 0644 .build/checkouts/zen-kit/LICENSE "$app/Contents/Resources/ZenKit-LICENSE.txt"
+# Copy only the text. A hidden checkout flag becomes FinderInfo on HFS+ images.
+cat .build/checkouts/zen-kit/LICENSE > "$app/Contents/Resources/ZenKit-LICENSE.txt"
+chmod 0644 "$app/Contents/Resources/ZenKit-LICENSE.txt"
 install -m 0644 LICENSE "$app/Contents/Resources/LICENSE.txt"
 install -m 0644 NOTICE "$app/Contents/Resources/NOTICE.txt"
 cp Resources/MenuBarTemplate*.png "$app/Contents/Resources/"
