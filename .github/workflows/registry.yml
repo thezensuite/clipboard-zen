@@ -53,8 +53,18 @@ jobs:
           item, = [a for a in release["assets"] if a["name"] == asset and a["state"] == "uploaded"]
           if not re.fullmatch("sha256:[0-9a-f]{64}", item["digest"]):
               raise SystemExit("Missing GitHub artifact digest")
+          # API 1 requires its original URL. Bind the universal claim to the
+          # actual bytes, including on a manual replay of an older release.
+          import hashlib, struct
+          binary = subprocess.check_output(["gh", "api", f"repos/{repo}/releases/assets/{int(item['id'])}",
+                                            "-H", "Accept: application/octet-stream"])
+          if "sha256:" + hashlib.sha256(binary).hexdigest() != item["digest"]:
+              raise SystemExit("Plugin digest mismatch")
+          if (binary[:8] != struct.pack(">II", 0xcafebabe, 2) or
+              {struct.unpack_from(">I", binary, offset)[0] for offset in (8, 28)} != {0x01000007, 0x0100000c}):
+              raise SystemExit("Expected a universal API 1 plugin")
           endpoint = "https://thezensuite.com/hooks/plugin"
-          audience = "/".join([endpoint, "clipboard-zen", tag[1:], item["digest"][7:]])
+          audience = "/".join([endpoint, "universal", "clipboard-zen", tag[1:], item["digest"][7:]])
           url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&" + urllib.parse.urlencode({"audience":audience})
           def send(url, token, method):
               request = urllib.request.Request(url, method=method, headers={"Authorization":"Bearer " + token,

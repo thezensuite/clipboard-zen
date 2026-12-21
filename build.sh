@@ -20,14 +20,26 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/image/$name.app"
 mkdir -p "$app/Contents/"{MacOS,Resources} "$stage/AppIcon.iconset"
 cp Info.plist "$app/Contents"
-swift build -c release
-cp "$(swift build -c release --show-bin-path)/$name" "$app/Contents/MacOS/$name"
+# Preserve each slice before SwiftPM reuses its products directory.
+product=ClipboardZen
+exe="$app/Contents/MacOS/$product"
+for arch in arm64 x86_64; do
+    swift build -c release --arch "$arch"
+    bin=$(swift build -c release --arch "$arch" --show-bin-path)
+    cp "$bin/$product" "$stage/$arch"
+done
+lipo -create "$stage/arm64" "$stage/x86_64" -output "$exe"
+for arch in arm64 x86_64; do
+    lipo "$exe" -verify_arch "$arch"
+done
 sparkle=$(find .build/artifacts -type d -name Sparkle.xcframework -print -quit)
 test -n "$sparkle"
 mkdir -p "$app/Contents/Frameworks"
 ditto "$sparkle/macos-arm64_x86_64/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp "$(dirname "$sparkle")/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
-install -m 0644 .build/checkouts/zen-kit/LICENSE "$app/Contents/Resources/ZenKit-LICENSE.txt"
+# Copy only the text. A hidden checkout flag becomes FinderInfo on HFS+ images.
+cat .build/checkouts/zen-kit/LICENSE > "$app/Contents/Resources/ZenKit-LICENSE.txt"
+chmod 0644 "$app/Contents/Resources/ZenKit-LICENSE.txt"
 install -m 0644 LICENSE "$app/Contents/Resources/LICENSE.txt"
 install -m 0644 NOTICE "$app/Contents/Resources/NOTICE.txt"
 cp Resources/MenuBarTemplate*.png "$app/Contents/Resources/"
@@ -41,11 +53,11 @@ if [[ "$mode" == release ]]; then
     ./notarize.sh sign-app "$app"
 else
     codesign --force --sign "${SIGN_IDENTITY:--}" "$app"
-    codesign --verify --deep --strict "$app"
+    codesign --verify --deep --all-architectures --strict "$app"
 fi
 ln -s /Applications "$stage/image/Applications"
 version=$(plutil -extract CFBundleShortVersionString raw Info.plist)
-image="$name-$version-$(uname -m).dmg"
+image="$name-$version.dmg"
 hdiutil create -quiet -volname "$name" -srcfolder "$stage/image" -format UDZO "$stage/$image"
 if [[ "$mode" == release ]]; then
     ./notarize.sh submit "$stage/$image"

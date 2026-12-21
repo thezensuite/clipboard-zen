@@ -74,7 +74,9 @@ jobs:
       matrix:
         include:
           - { runner: macos-15, major: 15 }
+          - { runner: macos-15-intel, major: 15 }
           - { runner: macos-26, major: 26 }
+          - { runner: macos-26-intel, major: 26 }
           - { runner: xcode-27, major: 27 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
@@ -84,10 +86,10 @@ jobs:
           persist-credentials: false
       - id: source
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - uses: thezensuite/zen-workflows/app-ci@da539bb3c691c5a3d97a8d8955cdb406bb9cd299
+      - uses: thezensuite/zen-workflows/app-ci@0553b75bafef0f6b49a086d5069a8d699b01dd2a
         with:
           major: ${{ matrix.major }}
-          arch: arm64
+          arch: ${{ endsWith(matrix.runner, '-intel') && 'x86_64' || 'arm64' }}
       - name: Save synthetic UI renders for review
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -96,6 +98,25 @@ jobs:
           path: ${{ runner.temp }}/ZenSnapshots/
           if-no-files-found: error
           retention-days: 7
+      - name: Check the universal plugin in a native Intel host
+        if: matrix.runner == 'macos-15-intel'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: thezensuite/zen-suite
+          ref: 7f43f0fdcef4ae35e2d2ed9555e67551c7a2d798
+          path: plugin-sdk
+          persist-credentials: false
+      - name: Exercise plugin download, load and settings
+        if: matrix.runner == 'macos-15-intel'
+        working-directory: plugin-sdk
+        env:
+          ZEN_PRODUCT: ClipboardZen
+          ZEN_PLUGIN_SOURCE: ${{ github.workspace }}
+          ZEN_VERSION: 1.0.0
+        run: |
+          ./build.sh
+          ./Tools/check-package.sh
+          python3 -B ci/check_download.py
 
   deliver:
     needs: [validate, reuse, test]
@@ -109,7 +130,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: thezensuite/zen-workflows/.github/workflows/release.yml@da539bb3c691c5a3d97a8d8955cdb406bb9cd299
+    uses: thezensuite/zen-workflows/.github/workflows/release.yml@0553b75bafef0f6b49a086d5069a8d699b01dd2a
     secrets:
       ZEN_APPLE_ENVELOPE_V1: ${{ secrets.ZEN_APPLE_ENVELOPE_V1 }}
       ZEN_APPLE_RELEASE_KEY_V1: ${{ secrets.ZEN_APPLE_RELEASE_KEY_V1 }}

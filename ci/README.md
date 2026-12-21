@@ -63,10 +63,16 @@ After the standalone workflow finishes, the separate **Zen Suite plugin** workfl
 checks for a successful publication on main. It builds the exact released commit
 using an immutable Zen Suite SDK revision, signs and notarizes the module in
 this repository's release environment, then verifies it on a clean Mac before
-adding one API 1 arm64 dylib to the same release. The standalone job does not
+adding one universal API 1 dylib to the same release. The standalone job does not
 wait for this workflow. The plugin has no Sparkle key and cannot replace an
 existing asset. A failure leaves standalone downloads and updates untouched.
 
 For an initial backfill or retry, dispatch **Zen Suite plugin** on main. It
 selects only the latest published stable release. Confirm its tag and SHA first.
 An existing plugin is a no-op. A changed SDK requires a new reviewed pin.
+
+Run `plugin.yml` with `operation=rehearse` and the successful standalone
+`standalone_run` on the same protected main commit to sign and test the
+universal module without publication. The reserved `0.0.0` test build never
+attaches to a release. Manual recovery for a public release requires
+`operation=attach` after checking the existing release and plugin runs.

@@ -5,6 +5,16 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Rehearse without publishing or attach to the latest public release
+        type: choice
+        options: [rehearse, attach]
+        default: rehearse
+        required: true
+      standalone_run:
+        description: Successful standalone rehearsal run on this exact main commit
+        type: string
 
 permissions: {}
 concurrency:
@@ -31,12 +41,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: &sdk
           repository: thezensuite/zen-suite
-          ref: 9bb7c61f20b20bd4aced9889f2b406c105be58f2
+          ref: 7f43f0fdcef4ae35e2d2ed9555e67551c7a2d798
           path: sdk
           persist-credentials: false
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          ZEN_PLUGIN_OPERATION: ${{ inputs.operation }}
+          ZEN_STANDALONE_RUN: ${{ inputs.standalone_run }}
         run: python3 -B sdk/ci/plugin.py plan
       - name: Check the SDK product before building or signing
         if: steps.plan.outputs.sha != ''
@@ -118,7 +130,9 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           test "$(shasum -a 256 candidate.dylib | cut -d' ' -f1)" = "$DIGEST"
-          test "$(lipo -archs candidate.dylib)" = arm64
+          for arch in arm64 x86_64; do
+              lipo candidate.dylib -verify_arch "$arch"
+          done
           curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o DeveloperIDG2CA.cer https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
           echo 'f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  DeveloperIDG2CA.cer' | shasum -a 256 -c -
       - name: Sign and notarize the single module
@@ -139,7 +153,10 @@ jobs:
 
   verify:
     needs: [plan, sign]
-    runs-on: macos-15
+    strategy:
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -160,10 +177,17 @@ jobs:
           set -euo pipefail
           test "$(shasum -a 256 "$RUNNER_TEMP/$ZEN_ASSET" | cut -d' ' -f1)" = "$DIGEST"
           ./build.sh
+          for arch in arm64 x86_64; do
+              lipo "$RUNNER_TEMP/$ZEN_ASSET" -verify_arch "$arch"
+          done
+          codesign --verify --strict --all-architectures "$RUNNER_TEMP/$ZEN_ASSET"
           python3 -B ci/plugin.py smoke
 
   attach:
     needs: [plan, sign, verify]
+    if: >-
+      needs.plan.outputs.release != '' &&
+      (github.event_name == 'workflow_run' || inputs.operation == 'attach')
     runs-on: ubuntu-latest
     permissions: {contents: write, actions: read}
     steps:
