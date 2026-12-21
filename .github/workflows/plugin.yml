@@ -2,7 +2,7 @@ name: Zen Suite plugin
 on:
   workflow_run:
     workflows: [macOS]
-    types: [completed]
+    types: [requested, completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -19,16 +19,20 @@ on:
 permissions: {}
 concurrency:
   group: suite-plugin
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   plan:
     if: >-
-      github.repository == 'thezensuite/clipboard-zen' && github.ref == 'refs/heads/main' &&
+      github.repository == 'thezensuite/clipboard-zen' && github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name == 'workflow_dispatch' ||
-        (github.event.workflow_run.event == 'workflow_dispatch' &&
-         github.event.workflow_run.conclusion == 'success' &&
-         github.event.workflow_run.head_repository.full_name == github.repository))
+       (github.event.workflow_run.head_repository.full_name == github.repository &&
+        ((github.event.action == 'requested' && github.event.workflow_run.event == 'workflow_dispatch' &&
+          startsWith(github.event.workflow_run.display_title, 'rehearse · ')) ||
+         (github.event.action == 'completed' && github.event.workflow_run.conclusion == 'success' &&
+          (startsWith(github.event.workflow_run.display_title, 'publish · ') ||
+           github.event.workflow_run.event == 'release')))))
+    timeout-minutes: 13
     runs-on: ubuntu-latest
     permissions: {contents: read, actions: read}
     outputs:
@@ -37,6 +41,9 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       asset: ${{ steps.plan.outputs.asset }}
       release: ${{ steps.plan.outputs.release }}
+      source: ${{ steps.plan.outputs.source }}
+      artifact: ${{ steps.plan.outputs.artifact }}
+      digest: ${{ steps.plan.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: &sdk
@@ -44,12 +51,18 @@ jobs:
           ref: 7f43f0fdcef4ae35e2d2ed9555e67551c7a2d798
           path: sdk
           persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: orchestration
+          sparse-checkout: ci/plugin_parallel.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           ZEN_PLUGIN_OPERATION: ${{ inputs.operation }}
           ZEN_STANDALONE_RUN: ${{ inputs.standalone_run }}
-        run: python3 -B sdk/ci/plugin.py plan
+        run: python3 -B orchestration/ci/plugin_parallel.py
       - name: Check the SDK product before building or signing
         if: steps.plan.outputs.sha != ''
         env:
@@ -64,7 +77,7 @@ jobs:
 
   build:
     needs: plan
-    if: needs.plan.outputs.sha != ''
+    if: needs.plan.outputs.sha != '' && needs.plan.outputs.source == ''
     runs-on: macos-15
     permissions: {contents: read}
     env:
@@ -96,12 +109,13 @@ jobs:
       - id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: plugin-candidate-${{ github.run_attempt }}
+          name: plugin-v1-${{ needs.plan.outputs.sha }}-${{ needs.plan.outputs.version }}-${{ github.run_attempt }}-unsigned
           path: ${{ runner.temp }}/candidate.dylib
           if-no-files-found: error
           retention-days: 7
 
   sign:
+    if: github.run_attempt == 1 && github.ref_protected
     needs: [plan, build]
     environment: release
     runs-on: macos-15
@@ -146,7 +160,7 @@ jobs:
       - id: upload
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: signed-plugin-${{ github.run_attempt }}
+          name: plugin-v1-${{ needs.plan.outputs.sha }}-${{ needs.plan.outputs.version }}-${{ github.run_attempt }}-${{ steps.pack.outputs.digest }}
           path: ${{ runner.temp }}/${{ env.ZEN_ASSET }}
           if-no-files-found: error
           retention-days: 7
@@ -162,7 +176,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: *sdk
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: &signed
+        with:
           artifact-ids: ${{ needs.sign.outputs.artifact }}
           github-token: ${{ github.token }}
           merge-multiple: true
@@ -183,23 +197,62 @@ jobs:
           codesign --verify --strict --all-architectures "$RUNNER_TEMP/$ZEN_ASSET"
           python3 -B ci/plugin.py smoke
 
-  attach:
+  resolve:
     needs: [plan, sign, verify]
     if: >-
-      needs.plan.outputs.release != '' &&
-      (github.event_name == 'workflow_run' || inputs.operation == 'attach')
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.sha != '' &&
+      inputs.operation != 'rehearse' &&
+      ((needs.plan.outputs.source != '' && needs.plan.outputs.release != '') ||
+       (needs.sign.result == 'success' && needs.verify.result == 'success'))
+    runs-on: ubuntu-latest
+    permissions: {contents: read}
+    outputs:
+      release: ${{ steps.match.outputs.release }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: *sdk
+      - id: match
+        working-directory: sdk/ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.plan.outputs.sha }}
+          ASSET: ${{ needs.plan.outputs.asset }}
+          RELEASE: ${{ needs.plan.outputs.release }}
+        shell: python
+        run: |
+          import os, sys
+          sys.path.insert(0, ".")
+          from plugin import api, candidate, output, require
+          if api("releases/latest")["target_commitish"] != os.environ["SOURCE"]:
+              print("Waiting for the standalone release.")
+              raise SystemExit(0)
+          item, assets = candidate()
+          require(item["sha"] == os.environ["SOURCE"] and item["asset"] == os.environ["ASSET"]
+                  and os.environ["RELEASE"] in ("", item["release"]), "Release moved")
+          if not any(a["name"] == item["asset"] for a in assets):
+              output({"release": item["release"]})
+
+  attach:
+    needs: [plan, sign, resolve]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.release != ''
     runs-on: ubuntu-latest
     permissions: {contents: write, actions: read}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: *sdk
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: *signed
-      - name: Add a new asset to the existing release
+        with:
+          artifact-ids: ${{ needs.plan.outputs.artifact || needs.sign.outputs.artifact }}
+          run-id: ${{ needs.plan.outputs.source || github.run_id }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - name: Attach the exact verified bytes without replacing any asset
         env:
           GH_TOKEN: ${{ github.token }}
           ZEN_ASSET: ${{ needs.plan.outputs.asset }}
-          ZEN_RELEASE: ${{ needs.plan.outputs.release }}
+          ZEN_RELEASE: ${{ needs.resolve.outputs.release }}
           ZEN_SHA: ${{ needs.plan.outputs.sha }}
-          ZEN_DIGEST: ${{ needs.sign.outputs.digest }}
+          ZEN_DIGEST: ${{ needs.plan.outputs.digest || needs.sign.outputs.digest }}
         run: python3 -B sdk/ci/plugin.py publish
