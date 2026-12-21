@@ -63,7 +63,7 @@ After the standalone workflow finishes, the separate **Zen Suite plugin** workfl
 checks for a successful publication on main. It builds the exact released commit
 using an immutable Zen Suite SDK revision, signs and notarizes the module in
 this repository's release environment, then verifies it on a clean Mac before
-adding one API 1 arm64 dylib to the same release. The standalone job does not
+adding one universal API 1 dylib to the same release. The standalone job does not
 wait for this workflow. The plugin has no Sparkle key and cannot replace an
 existing asset. A failure leaves standalone downloads and updates untouched.
 

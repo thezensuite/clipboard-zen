@@ -24,6 +24,6 @@ jobs:
       checks: read
       pull-requests: read
     steps:
-      - uses: thezensuite/zen-workflows/automation@a4636745473443baaf9fb835ea8079024c36e518
+      - uses: thezensuite/zen-workflows/automation@0553b75bafef0f6b49a086d5069a8d699b01dd2a
         with:
           token: ${{ github.token }}

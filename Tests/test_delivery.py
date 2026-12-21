@@ -42,7 +42,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(r.REPO, "thezensuite/clipboard-zen")
         self.assertEqual(self.p["CFBundleDisplayName"], "ClipboardZen")
         self.assertEqual(self.p["SUFeedURL"], f"https://github.com/{r.REPO}/releases/latest/download/appcast-v2.xml")
-        self.assertEqual(r.files(self.p[r.VERSION])[0], f"ClipboardZen-{self.p[r.VERSION]}-arm64.dmg")
+        self.assertEqual(r.files(self.p[r.VERSION])[0], f"ClipboardZen-{self.p[r.VERSION]}.dmg")
         workflows = r.ROOT / ".github/workflows"
         for name in ("build", "plugin", "registry"):
             caller = (workflows / f"{name}.yml").read_text()
@@ -52,7 +52,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertIn(f'"{r.APP}-$VERSION-plugin-v1-arm64.dylib"', plugin)
         registry = (workflows / "registry.yml").read_text()
         self.assertIn(f'repo = "{r.REPO}"', registry)
-        self.assertIn('[endpoint, "clipboard-zen",', registry)
+        self.assertIn('[endpoint, "universal", "clipboard-zen",', registry)
         self.assertIn(f'asset = "{r.APP}-"', registry)
         with self.assertRaises(ValueError):
             d.assert_origin("thezensuite/another-app", "refs/heads/main", "workflow_dispatch")

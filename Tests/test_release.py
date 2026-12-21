@@ -40,7 +40,7 @@ class ReleaseTests(unittest.TestCase):
         for field in ("CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"):
             self.assertEqual(self.original[field], r.APP)
         self.assertEqual(spec["sparkleSigningAccount"], "dev.chanjeon.ClipboardZen")
-        self.assertEqual(r.files("1.2.3")[0], "ClipboardZen-1.2.3-arm64.dmg")
+        self.assertEqual(r.files("1.2.3")[0], "ClipboardZen-1.2.3.dmg")
         self.assertEqual(spec["bundleID"], self.original["CFBundleIdentifier"])
         self.assertEqual(self.original["SUFeedURL"], r.BASE + "/releases/latest/download/appcast.xml")
         self.assertIn(r.BASE + "/releases/download/v$version", (r.ROOT / "sign-release.sh").read_text())

@@ -123,3 +123,9 @@ Registration is inert. Start shared services once in the host, enable the module
 and await disable or shutdown before discarding it. Embedded settings use an isolated domain.
 The standalone launcher retains the existing app identity, updater and settings.
 Use the full ZenKit revision in Package.swift across all feature dependencies until the module API is tagged.
+
+## Mac architectures
+
+New builds produce one universal DMG for Apple silicon and Intel Macs.
+Earlier downloads with `-arm64.dmg` require Apple silicon. The minimum macOS
+version and existing update feed are unchanged.

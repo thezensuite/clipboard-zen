@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 
 APP = "ClipboardZen"
 REPO = "thezensuite/clipboard-zen"
-UNIVERSAL = False
+UNIVERSAL = True
 ROOT = Path(__file__).resolve().parent
 BASE = f"https://github.com/{REPO}"
 SPARKLE = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"

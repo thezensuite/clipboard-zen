@@ -92,7 +92,7 @@ def prepare(previous, output):
         r.run("./build.sh", "dev", cwd=src)
         check((src / "Package.resolved").read_bytes() == (ROOT / "Package.resolved").read_bytes(),
               "Dependencies changed during build")
-        app = src / ("dist/dev" if r.UNIVERSAL else "dist") / (r.APP + ".app")
+        app = src / "dist" / (r.APP + ".app")
         validate_app(app, p)
         r.verify_licenses(src, app / "Contents/Resources")
         output.mkdir(exist_ok=False)
