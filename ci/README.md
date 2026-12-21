@@ -1,5 +1,12 @@
 # Releasing from protected main
 
+Product changes on protected main request a patch rehearsal automatically.
+The dispatcher cannot publish. Inspect the separate signing run and record
+its ID. Documentation, test and workflow changes alone do not trigger signing.
+For manual recovery, check existing runs and Apple submissions first. Use
+the explicit **publish** operation only after approving the verified bytes
+for the current main commit. Never rerun signing to repair a website delay.
+
 ## Product identity
 
 Build and verify `ClipboardZen.app/Contents/MacOS/ClipboardZen` from `thezensuite/clipboard-zen`. The DMG, checksum and API 1 plugin use the ClipboardZen product name. Match the bundle ID in ZenApp.json when updating the external release controller and plugin catalog. The signed production feed is `appcast-v2.xml`, mirrored to `appcast.xml`.
