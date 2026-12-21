@@ -5,6 +5,16 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Rehearse without publishing or attach to the latest public release
+        type: choice
+        options: [rehearse, attach]
+        default: rehearse
+        required: true
+      standalone_run:
+        description: Successful standalone rehearsal run on this exact main commit
+        type: string
 
 permissions: {}
 concurrency:
@@ -31,12 +41,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: &sdk
           repository: thezensuite/zen-suite
-          ref: b855df4ebce7fa44b3d26a5d324cd09b6e6c5430
+          ref: 7f43f0fdcef4ae35e2d2ed9555e67551c7a2d798
           path: sdk
           persist-credentials: false
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          ZEN_PLUGIN_OPERATION: ${{ inputs.operation }}
+          ZEN_STANDALONE_RUN: ${{ inputs.standalone_run }}
         run: python3 -B sdk/ci/plugin.py plan
       - name: Check the SDK product before building or signing
         if: steps.plan.outputs.sha != ''
@@ -173,6 +185,9 @@ jobs:
 
   attach:
     needs: [plan, sign, verify]
+    if: >-
+      needs.plan.outputs.release != '' &&
+      (github.event_name == 'workflow_run' || inputs.operation == 'attach')
     runs-on: ubuntu-latest
     permissions: {contents: write, actions: read}
     steps:
