@@ -83,7 +83,7 @@ jobs:
           persist-credentials: false
       - id: source
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - uses: thezensuite/zen-workflows/app-ci@3af6862ce3f3dee58bb482241b1329b163527a80
+      - uses: thezensuite/zen-workflows/app-ci@da539bb3c691c5a3d97a8d8955cdb406bb9cd299
         with:
           major: ${{ matrix.major }}
           arch: arm64
@@ -108,7 +108,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: thezensuite/zen-workflows/.github/workflows/release.yml@3af6862ce3f3dee58bb482241b1329b163527a80
+    uses: thezensuite/zen-workflows/.github/workflows/release.yml@da539bb3c691c5a3d97a8d8955cdb406bb9cd299
     secrets:
       ZEN_APPLE_ENVELOPE_V1: ${{ secrets.ZEN_APPLE_ENVELOPE_V1 }}
       ZEN_APPLE_RELEASE_KEY_V1: ${{ secrets.ZEN_APPLE_RELEASE_KEY_V1 }}
