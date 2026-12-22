@@ -150,11 +150,13 @@ def signed_artifact(sha, run_id):
           and run["head_branch"] == "main" and run["head_repository"]["full_name"] == r.REPO
           and run["path"] == ".github/workflows/build.yml" and run["conclusion"] == "success",
           "Expected a successful manual run of this commit on main")
-    jobs = r.api(path + "/jobs?per_page=100")["jobs"]
+    check(run["display_title"] == "rehearse · " + sha, "Expected the rehearsal for this commit")
+    attempt = int(run["run_attempt"])
+    jobs = r.api(f"{path}/attempts/{attempt}/jobs?per_page=100")["jobs"]
     check(any(j["name"] == "deliver / sign" and j["conclusion"] == "success" for j in jobs),
           "No successful signing job")
     artifacts = r.api(path + "/artifacts?per_page=100")["artifacts"]
-    prefix = f"verified-{run['run_attempt']}-"
+    prefix = f"verified-{attempt}-"
     matches = [a for a in artifacts if a["name"].startswith(prefix) and not a["expired"]]
     check(len(matches) == 1, "Expected one current, unexpired signed artifact")
     item = matches[0]

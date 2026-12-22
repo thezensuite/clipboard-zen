@@ -220,18 +220,23 @@ class DeliveryTests(unittest.TestCase):
     def test_promote_only_the_current_signed_artifact(self):
         run = dict(event="workflow_dispatch", head_sha=self.sha, head_branch="main",
                    head_repository={"full_name": r.REPO}, path=".github/workflows/build.yml",
-                   conclusion="success", run_attempt=2)
+                   conclusion="success", display_title="rehearse · " + self.sha, run_attempt=2)
         signing = dict(name="deliver / sign", conclusion="success")
         item = dict(id=3, name="verified-2-" + "a" * 64, expired=False)
 
         def lookup():
             replies = [run, {"jobs": [signing]}, {"artifacts": [item]}]
-            with patch.object(r, "api", side_effect=replies):
-                return d.signed_artifact(self.sha, "42")
+            with patch.object(r, "api", side_effect=replies) as api:
+                result = d.signed_artifact(self.sha, "42")
+                api.assert_any_call("actions/runs/42/attempts/2/jobs?per_page=100")
+                return result
 
         self.assertEqual(lookup(), (3, "a" * 64))
         for obj, change in [(run, dict(event="pull_request")), (run, dict(head_sha="0" * 40)),
+                            (run, dict(display_title="publish · " + self.sha)),
                             (run, dict(conclusion="failure")), (signing, dict(conclusion="skipped")),
+                            (signing, dict(conclusion="cancelled", runner_id=0, steps=[])),
+                            (item, dict(name="candidate-1")),
                             (item, dict(expired=True)), (item, dict(name="verified-1-" + "b" * 64))]:
             with patch.dict(obj, change), self.assertRaises(ValueError):
                 lookup()
