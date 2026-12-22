@@ -29,6 +29,10 @@ def build():
     run("git", "fetch", "--depth=1", "https://github.com/thezensuite/zen-suite.git", SDK)
     run("git", "checkout", "--detach", SDK)
     os.environ["ZEN_PLUGIN_SOURCE"] = str(source)
+    # Two concurrent cold downloads can race on the same Sparkle archive.
+    # Populate this SDK checkout first so its build reuses the local artifact.
+    run("swift", "package", "--cache-path", work / "swiftpm-cache", "resolve")
+    run("git", "diff", "--exit-code", "--", "Package.resolved")
     run("./build.sh")
     run("git", "diff", "--exit-code", "--", "Package.resolved")
     run("./Tools/check-package.sh")
