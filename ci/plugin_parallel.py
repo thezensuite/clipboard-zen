@@ -1,10 +1,10 @@
 """Generated from Zen Suite Tools/Plugins/parallel.py. Run only in the read-only planner."""
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
-import time
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path.cwd() / "sdk/ci"))
@@ -14,7 +14,7 @@ LAYOUT = PRODUCT == "LayoutZen"
 APP = ".github/workflows/" + ("release.yml" if LAYOUT else "build.yml")
 PLUGIN = ".github/workflows/plugin.yml"
 VERSION = r"(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){2}"
-VERIFIED = {"plan", "build", "sign", "verify (macos-15)", "verify (macos-15-intel)"}
+VERIFIED = {"plan", "verify (macos-15)", "verify (macos-15-intel)"}
 
 
 def listing(path, key):
@@ -38,30 +38,46 @@ def trusted(run, path, sha):
 
 
 def proposed(run, sha):
-    # Read metadata only. The app uses its real release planner for patch, minor and major.
+    """Only a successful protected signing job can supply the paired manifest."""
     require(trusted(run, APP, sha) and run["event"] == "workflow_dispatch"
-            and run["display_title"] == "rehearse · " + sha and run["run_attempt"] == 1,
-            "Unexpected source for plugin preparation")
-    for _ in range(40):
-        current = api(f"actions/runs/{int(run['id'])}")
-        require(trusted(current, APP, sha) and current["run_attempt"] == 1 and
-                current["conclusion"] in (None, "success"), "Rehearsal changed or failed")
-        markers = [a for a in artifacts(current) if a["name"].startswith("plugin-plan-")]
-        if markers:
-            require(len(markers) == 1 and not markers[0]["expired"], "Ambiguous or expired plan")
-            match = re.fullmatch(f"plugin-plan-1-{sha}-v({VERSION})-v({VERSION})", markers[0]["name"])
-            require(match, "Invalid plan")
-            previous, version = match.groups()
-            require(tuple(map(int, version.split("."))) > tuple(map(int, previous.split("."))),
-                    "Version must advance")
-            latest = api("releases/latest")
-            if latest["tag_name"] == "v" + version and latest["target_commitish"] == sha:
-                return version
-            require(latest["tag_name"] == "v" + previous and not latest["draft"] and not latest["prerelease"]
-                    and latest["target_commitish"] != sha, "Stale plan")
-            return version
-        time.sleep(15)
-    raise ValueError("No trusted app plan. Inspect the standalone run before manual recovery.")
+            and run["display_title"] == "rehearse · " + sha and run["run_attempt"] == 1
+            and run["conclusion"] == "success", "Unexpected standalone rehearsal")
+    prefix = "" if LAYOUT else "deliver / "
+    jobs = passed(run)
+    require(prefix + "sign" in jobs and prefix + "publish" not in jobs, "Missing standalone signature")
+    signed = [a for a in artifacts(run) if a["name"].startswith("verified-1-")]
+    require(len(signed) == 1 and not signed[0]["expired"], "Ambiguous or expired rehearsal")
+    match = re.fullmatch(r"verified-1-([a-f0-9]{64})", signed[0]["name"])
+    require(match, "Invalid signed manifest")
+    return dict(bundle=str(int(signed[0]["id"])), manifest=match[1])
+
+
+def unpack(folder, manifest, sha):
+    """Check every file against the signer manifest. Never execute downloaded code."""
+    files = {}
+    for path in folder.iterdir():
+        require(path.is_file() and not path.is_symlink(), "Invalid rehearsal file")
+        files[path.name] = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    actual = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+    require(actual == manifest, "Rehearsal contents changed")
+    modules = [name for name in files if name.endswith(".dylib")]
+    if not modules:
+        print("::warning::No paired module. Inspect the standalone job before manual backfill.")
+        return None
+    require(len(modules) == 1, "Unexpected module count")
+    asset, = modules
+    match = re.fullmatch(rf"{PRODUCT}-({VERSION})-plugin-v1-arm64\.dylib", asset)
+    require(match and match[1] != "0.0.0", "Wrong plugin identity")
+    item = dict(sha=sha, product=PRODUCT, version=match[1], asset=asset)
+    require(api("commits/main")["sha"] == sha, "Main moved")
+    if api("releases/latest")["target_commitish"] == sha:
+        live, assets = candidate()
+        require(live["sha"] == sha and live["asset"] == asset, "Wrong live release")
+        if any(a["name"] == asset for a in assets):
+            return None
+    if reusable(item, True):
+        return None
+    return dict(item, digest=files[asset].split(":")[1])
 
 
 def reusable(item, automatic):
@@ -79,8 +95,9 @@ def reusable(item, automatic):
                 continue
             attempted = True
             match = re.fullmatch(re.escape(prefix) + r"1-([a-f0-9]{64})", a["name"])
+            required = VERIFIED if run["event"] == "workflow_run" else VERIFIED | {"build", "sign"}
             if (match and not a["expired"] and run["run_attempt"] == 1 and run["status"] == "completed"
-                    and VERIFIED <= passed(run)):
+                    and required <= passed(run)):
                 matches.append(dict(source=str(int(run["id"])), artifact=str(int(a["id"])),
                                     digest=match[1]))
     require(len(matches) <= 1, "Ambiguous verified plugin. Inspect producer runs.")
@@ -89,6 +106,16 @@ def reusable(item, automatic):
     if attempted and automatic:
         raise ValueError("Previous attempt needs manual recovery. Refusing automatic re-signing.")
     return None
+
+
+def publication_complete(sha):
+    # A public tag may be visible while the app still compares its exact asset set.
+    workflow = APP.split("/")[-1]
+    path = f"actions/workflows/{workflow}/runs?event=workflow_dispatch&head_sha={sha}"
+    return any(trusted(run, APP, sha) and run["display_title"] == "publish · " + sha
+               and run["conclusion"] == "success"
+               and ("publish" if LAYOUT else "deliver / publish") in passed(run)
+               for run in listing(path, "workflow_runs"))
 
 
 def decide(event, operation, sha):
@@ -104,19 +131,9 @@ def decide(event, operation, sha):
     else:
         run = event["workflow_run"]
         require(run["head_repository"]["full_name"] == REPO, "Foreign workflow")
-        if event["action"] == "requested":
-            version = proposed(run, sha)
-            require(api("commits/main")["sha"] == sha, "Main moved during planning")
-            item = dict(sha=sha, product=PRODUCT, version=version, asset=f"{PRODUCT}-{version}-plugin-v1-arm64.dylib")
-            if api("releases/latest")["target_commitish"] == sha:
-                live, assets = candidate()
-                require(live["sha"] == sha and live["version"] == version, "Wrong public release")
-                if any(a["name"] == item["asset"] for a in assets):
-                    return None
-            if reusable(item, True):
-                return None
-            return item
         require(event["action"] == "completed" and run["conclusion"] == "success", "Unexpected completion")
+        if run["display_title"] == "rehearse · " + sha:
+            return proposed(run, sha)
         if LAYOUT and run["event"] == "release":
             require(run["path"] == ".github/workflows/published.yml", "Wrong listener")
         else:
@@ -139,7 +156,10 @@ def decide(event, operation, sha):
 
 if __name__ == "__main__":
     require(os.environ["GITHUB_RUN_ATTEMPT"] == "1", "Inspect existing artifacts before a fresh dispatch")
-    result = decide(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()),
-                    os.environ.get("ZEN_PLUGIN_OPERATION"), os.environ["GITHUB_SHA"])
+    if sys.argv[1:] == ["unpack"]:
+        result = unpack(Path(os.environ["RUNNER_TEMP"]) / "bundle", os.environ["MANIFEST"], os.environ["GITHUB_SHA"])
+    else:
+        result = decide(json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text()),
+                        os.environ.get("ZEN_PLUGIN_OPERATION"), os.environ["GITHUB_SHA"])
     if result:
         output(result)

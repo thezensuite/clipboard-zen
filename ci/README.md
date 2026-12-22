@@ -13,11 +13,11 @@ Build and verify `ClipboardZen.app/Contents/MacOS/ClipboardZen` from `thezensuit
 
 ## One-time setup
 
-1. Require a PR, resolved conversations and the three existing GitHub Actions matrix checks on main, including for administrators. Disable force pushes, deletion and direct pushes. For a solo maintainer zero external approvals allows merging your own PR. Require independent review if other people gain write access.
+1. Require a PR, resolved conversations and the five GitHub Actions matrix checks on main, including for administrators. Disable force pushes, deletion and direct pushes. For a solo maintainer zero external approvals allows merging your own PR. Require independent review if other people gain write access.
 2. Use an environment named `release` with only the branch `main` permitted. Do not add a tag pattern. Keep default workflow permissions read-only. Leave the repository variable `ZEN_AUTO_RELEASE` unset during setup.
 3. Review the pinned release workflow and Apple signing action. Grant this repository access to the selected-repository organization secret `ZEN_APPLE_ENVELOPE_V1`. Enroll the existing Apple identity on the trusted signing Mac. Keep `ZEN_APPLE_RELEASE_KEY_V1` and this product's original `SPARKLE_PRIVATE_KEY` in the main-only `release` environment. Never put private values in Git, logs, a chat or a shell argument.
 
-The standalone workflow explicitly forwards all three secret names to the reusable workflow. Its signing job resolves both private keys from the protected environment in separate steps. The plugin job uses the same Apple action from the pinned SDK directory. Only the standalone update step receives Sparkle credentials.
+The standalone workflow explicitly forwards all three secret names to the reusable workflow. Its signing job resolves both private keys from the protected environment in separate steps. Manual plugin backfill uses the same Apple action from the pinned SDK directory. Only the standalone update step receives Sparkle credentials.
 
 Keep the existing Apple fields until a nonpublishing rehearsal of the migrated main commit passes signing, notarization, stapling, Gatekeeper and update verification. Both signers require the shared identity and cannot fall back to the individual Apple fields.
 
@@ -57,13 +57,30 @@ Both XML files must contain the same signed feed for the current bundle ID. Mark
 - For a regression, merge a fix or revert and ship a higher version. Do not downgrade the feed.
 - Run the two local suites with `python3 -B Tests/test_delivery.py` and `python3 -B Tests/test_release.py`. Keep the app check and release workflow pinned to the same reviewed zen-workflows commit.
 
-## Parallel Zen Suite plugin
+## Four-Mac utility delivery
 
-On the first standalone rehearsal attempt, the optional `plugin-plan` job
-exports the protected commit, previous tag and exact version from the app
-planner. A separate **Zen Suite plugin** run reads only the marker name.
-It builds, signs and notarizes the module independently. Two clean Macs
-load the signed file on Intel and Apple silicon. No app job waits for it.
+The normal path reuses all five PR checks only for a matching Git tree on
+protected main. Missing or stale evidence triggers the full test matrix.
+These checks are separate from the four delivery jobs.
+
+1. One Mac builds the app and API 1 plugin concurrently in separate directories
+   from the same commit and planned version. It fetches the pinned public SDK
+   without credentials. One candidate archive carries both files.
+2. A fresh Mac verifies the archive, removes the module from the disk image
+   input and opens the release keychain once. Apple submissions can overlap.
+   Only the standalone update step receives Sparkle credentials. The verified
+   manifest covers the app files and any accepted module. App promotion checks
+   the entire manifest but uploads only the original standalone files.
+3. After rehearsal, a read-only Linux job checks the manifest and stages the
+   signed module by artifact ID. Two independent Macs load those exact bytes
+   with a clean host, one on Apple silicon and one on Intel. Neither receives
+   release credentials. The app can be promoted while these checks run.
+
+Plugin build or notarization failure leaves an app-only candidate. An invalid
+archive or changed manifest stops promotion. The shared jobs wait for both
+tasks, so a slow submission can delay a rehearsal. A runner failure affects
+both tasks on that runner. Repeated rehearsals of the same SHA skip automatic
+plugin submission. Inspect the original run before recovery.
 
 Plugin runs queue in one group. If the plugin finishes first, the
 publication event selects its artifact by commit, version, producer run,
@@ -81,5 +98,9 @@ asset is never replaced. Candidates expire after seven days.
 
 For a separate nonpublishing test, use `operation=rehearse` and a successful
 `standalone_run` on this protected commit. The reserved version `0.0.0` is
-excluded from publication. Keep `ci/plugin_parallel.py` identical to the
-reviewed Zen Suite `Tools/Plugins/parallel.py` when updating the SDK.
+excluded from publication.
+
+Keep `ci/paired.py`, `ci/sign-plugin.sh` and `ci/plugin_parallel.py` identical
+to `paired.py`, `sign-plugin.sh` and `parallel.py` in Zen Suite's
+`Tools/Plugins/`. Update the SDK revision in both workflows and in
+`ci/paired.py` together.

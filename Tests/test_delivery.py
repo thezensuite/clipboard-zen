@@ -131,6 +131,38 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             d.verify_set(self.out, self.p)
 
+    def test_automatic_plugin_uses_only_two_clean_native_macs(self):
+        workflow = (r.ROOT / ".github/workflows/plugin.yml").read_text()
+        self.assertIn("types: [completed]", workflow)
+        self.assertIn("ref: " + d.paired.SDK, workflow)
+        for name in ("build", "sign"):
+            job = workflow.split(f"\n  {name}:\n")[1].split("\n\n")[0]
+            self.assertIn("if: github.event_name == 'workflow_dispatch'", job)
+        verify = workflow.split("\n  verify:\n")[1].split("\n  resolve:\n")[0]
+        self.assertIn("runner: [macos-15, macos-15-intel]", verify)
+        self.assertIn("needs.plan.outputs.paired || needs.sign.outputs.artifact", verify)
+        self.assertIn("python3 -B ci/plugin.py smoke", verify)
+        self.assertNotIn("secrets.", verify)
+        self.assertIn("needs.verify.result == 'success'", workflow)
+        self.assertIn("needs.plan.outputs.artifact || needs.plan.outputs.paired || needs.sign.outputs.artifact", workflow)
+
+    def test_paired_module_is_bound_but_excluded_from_the_app_draft(self):
+        files = self.fixture()
+        plugin = self.out / f"{r.APP}-{self.p[r.VERSION]}-plugin-v1-arm64.dylib"
+        plugin.write_bytes(b"plugin")
+        digest = d.manifest_digest({**files, plugin.name: "sha256:" + r.digest(plugin)})
+        with patch.dict(os.environ, SIGNED_DIGEST=digest), patch.object(d, "guard", return_value=self.sha), \
+                patch.object(r, "release_for", return_value=None), patch.object(r, "api") as api, \
+                patch.object(r, "gh", side_effect=RuntimeError("stop at draft")) as create:
+            api.side_effect = [{"tag_name": self.previous}, []]
+            with self.assertRaisesRegex(RuntimeError, "stop at draft"):
+                d.publish(self.previous, self.out)
+            self.assertNotIn(plugin, create.call_args.args)
+            plugin.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Signed artifact changed"):
+                d.publish(self.previous, self.out)
+            create.assert_called_once()
+
     def test_draft_and_mismatch(self):
         digests = self.fixture()
         draft = dict(id=24, draft=True, prerelease=False, tag_name=self.tag, target_commitish=self.sha,

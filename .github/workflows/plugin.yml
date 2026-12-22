@@ -2,7 +2,7 @@ name: Zen Suite plugin
 on:
   workflow_run:
     workflows: [macOS]
-    types: [requested, completed]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -27,23 +27,23 @@ jobs:
       github.repository == 'thezensuite/clipboard-zen' && github.ref == 'refs/heads/main' && github.ref_protected &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.head_repository.full_name == github.repository &&
-        ((github.event.action == 'requested' && github.event.workflow_run.event == 'workflow_dispatch' &&
-          startsWith(github.event.workflow_run.display_title, 'rehearse · ')) ||
-         (github.event.action == 'completed' && github.event.workflow_run.conclusion == 'success' &&
-          (startsWith(github.event.workflow_run.display_title, 'publish · ') ||
-           github.event.workflow_run.event == 'release')))))
+        github.event.workflow_run.conclusion == 'success' &&
+        (startsWith(github.event.workflow_run.display_title, 'rehearse · ') ||
+         startsWith(github.event.workflow_run.display_title, 'publish · ') ||
+         github.event.workflow_run.event == 'release')))
     timeout-minutes: 13
     runs-on: ubuntu-latest
     permissions: {contents: read, actions: read}
     outputs:
-      sha: ${{ steps.plan.outputs.sha }}
-      product: ${{ steps.plan.outputs.product }}
-      version: ${{ steps.plan.outputs.version }}
-      asset: ${{ steps.plan.outputs.asset }}
+      sha: ${{ steps.unpack.outputs.sha || steps.plan.outputs.sha }}
+      product: ${{ steps.unpack.outputs.product || steps.plan.outputs.product }}
+      version: ${{ steps.unpack.outputs.version || steps.plan.outputs.version }}
+      asset: ${{ steps.unpack.outputs.asset || steps.plan.outputs.asset }}
       release: ${{ steps.plan.outputs.release }}
+      paired: ${{ steps.stage.outputs.artifact-id }}
       source: ${{ steps.plan.outputs.source }}
       artifact: ${{ steps.plan.outputs.artifact }}
-      digest: ${{ steps.plan.outputs.digest }}
+      digest: ${{ steps.unpack.outputs.digest || steps.plan.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: &sdk
@@ -75,9 +75,34 @@ jobs:
             exit 1
           }
 
+      - name: Fetch the successful rehearsal by immutable ID
+        if: steps.plan.outputs.bundle != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          artifact-ids: ${{ steps.plan.outputs.bundle }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/bundle
+      - id: unpack
+        if: steps.plan.outputs.bundle != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST: ${{ steps.plan.outputs.manifest }}
+        run: python3 -B orchestration/ci/plugin_parallel.py unpack
+      - id: stage
+        if: steps.unpack.outputs.asset != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: plugin-v1-${{ github.sha }}-${{ steps.unpack.outputs.version }}-${{ github.run_attempt }}-${{ steps.unpack.outputs.digest }}
+          path: ${{ runner.temp }}/bundle/${{ steps.unpack.outputs.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only an explicit rehearsal or backfill can allocate separate build/sign Macs.
   build:
     needs: plan
-    if: needs.plan.outputs.sha != '' && needs.plan.outputs.source == ''
+    if: github.event_name == 'workflow_dispatch' && needs.plan.outputs.sha != '' && needs.plan.outputs.source == ''
     runs-on: macos-15
     permissions: {contents: read}
     env:
@@ -115,7 +140,7 @@ jobs:
           retention-days: 7
 
   sign:
-    if: github.run_attempt == 1 && github.ref_protected
+    if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref_protected
     needs: [plan, build]
     environment: release
     runs-on: macos-15
@@ -167,7 +192,11 @@ jobs:
 
   verify:
     needs: [plan, sign]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.plan.outputs.paired != '' || needs.sign.result == 'success')
     strategy:
+      fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
@@ -177,7 +206,7 @@ jobs:
         with: *sdk
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          artifact-ids: ${{ needs.plan.outputs.paired || needs.sign.outputs.artifact }}
           github-token: ${{ github.token }}
           merge-multiple: true
           path: ${{ runner.temp }}
@@ -186,9 +215,11 @@ jobs:
         env:
           ZEN_ASSET: ${{ needs.plan.outputs.asset }}
           ZEN_VERSION: ${{ needs.plan.outputs.version }}
-          DIGEST: ${{ needs.sign.outputs.digest }}
+          DIGEST: ${{ needs.plan.outputs.digest || needs.sign.outputs.digest }}
+          EXPECTED_ARCH: ${{ endsWith(matrix.runner, '-intel') && 'x86_64' || 'arm64' }}
         run: |
           set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
           test "$(shasum -a 256 "$RUNNER_TEMP/$ZEN_ASSET" | cut -d' ' -f1)" = "$DIGEST"
           ./build.sh
           for arch in arm64 x86_64; do
@@ -203,14 +234,20 @@ jobs:
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.sha != '' &&
       inputs.operation != 'rehearse' &&
       ((needs.plan.outputs.source != '' && needs.plan.outputs.release != '') ||
-       (needs.sign.result == 'success' && needs.verify.result == 'success'))
+       ((needs.plan.outputs.paired != '' || needs.sign.result == 'success') && needs.verify.result == 'success'))
     runs-on: ubuntu-latest
-    permissions: {contents: read}
+    permissions: {contents: read, actions: read}
     outputs:
       release: ${{ steps.match.outputs.release }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: *sdk
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: orchestration
+          sparse-checkout: ci/plugin_parallel.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - id: match
         working-directory: sdk/ci
         env:
@@ -221,10 +258,14 @@ jobs:
         shell: python
         run: |
           import os, sys
-          sys.path.insert(0, ".")
+          sys.path[:0] = [".", "../../orchestration/ci"]
+          from plugin_parallel import publication_complete
           from plugin import api, candidate, output, require
           if api("releases/latest")["target_commitish"] != os.environ["SOURCE"]:
               print("Waiting for the standalone release.")
+              raise SystemExit(0)
+          if not os.environ["RELEASE"] and not publication_complete(os.environ["SOURCE"]):
+              print("Waiting for the standalone publication checks.")
               raise SystemExit(0)
           item, assets = candidate()
           require(item["sha"] == os.environ["SOURCE"] and item["asset"] == os.environ["ASSET"]
@@ -243,7 +284,7 @@ jobs:
         with: *sdk
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          artifact-ids: ${{ needs.plan.outputs.artifact || needs.sign.outputs.artifact }}
+          artifact-ids: ${{ needs.plan.outputs.artifact || needs.plan.outputs.paired || needs.sign.outputs.artifact }}
           run-id: ${{ needs.plan.outputs.source || github.run_id }}
           github-token: ${{ github.token }}
           merge-multiple: true
