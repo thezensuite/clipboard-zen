@@ -11,7 +11,9 @@ export LC_ALL=C
 private=$(mktemp -d "$RUNNER_TEMP/sign.XXXXXXXX")
 chain="$private/signing.keychain-db"
 password=$(openssl rand -hex 32)
+plugin_pid=""
 cleanup() {
+    if [[ -n "$plugin_pid" ]]; then wait "$plugin_pid" || true; fi
     security delete-keychain "$chain" >/dev/null 2>&1 || true
     rm -f "$private/signing.p12" "$private/key.p8"
 }
@@ -39,9 +41,20 @@ ci/notarize.sh check
 name=$(plutil -extract product raw ZenApp.json)
 app="$RUNNER_TEMP/image/$name.app"
 dmg=$(python3 -B ci/delivery.py filename)
+if [[ -f "$RUNNER_TEMP/ready-plugin.dylib" ]]; then
+    version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+    bash ci/sign-plugin.sh "$name" "$version" &
+    plugin_pid=$!
+fi
 ci/notarize.sh sign-app "$app"
 ln -s /Applications "$RUNNER_TEMP/image/Applications"
 mkdir "$RUNNER_TEMP/final"
 hdiutil create -quiet -format UDZO -fs HFS+ -volname "$name" -srcfolder "$RUNNER_TEMP/image" "$RUNNER_TEMP/final/$dmg"
 ci/notarize.sh submit "$RUNNER_TEMP/final/$dmg"
 python3 -B ci/delivery.py validate
+if [[ -n "$plugin_pid" ]]; then
+    if ! wait "$plugin_pid"; then
+        echo "::warning::Plugin signing or notarization failed. Inspect Apple submissions before backfill."
+    fi
+    plugin_pid=""
+fi
