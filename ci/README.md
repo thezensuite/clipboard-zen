@@ -52,7 +52,14 @@ Both XML files must contain the same signed feed for the current bundle ID. Mark
 
 ## Recovery
 
-- Re-run failed jobs for runner shortages. Signing reuses the exact uploaded candidate ID and digest. Inspect Apple submission history before repeating a timed-out submission.
+- For a runner shortage, check the exact attempt and job annotations. An unassigned
+  signer has no runner ID or executed steps. A candidate archive alone proves only
+  preparation. Never promote it. If signing started, inspect the Apple submission
+  history and existing artifacts before any recovery.
+- A partial retry can reuse the app candidate but deliberately suppresses plugin
+  signing. For a full paired rehearsal, use a fresh reviewed main revision or
+  recover the plugin separately after a stable release. Keep the existing
+  duplicate-submission guard in place.
 - Publish only a successful rehearsal of the same SHA. The artifact expires after seven days. If absent, rehearse again. If a draft or tag exists, inspect it before recovery. Never force a tag or overwrite a published asset.
 - For a regression, merge a fix or revert and ship a higher version. Do not downgrade the feed.
 - Run the two local suites with `python3 -B Tests/test_delivery.py` and `python3 -B Tests/test_release.py`. Keep the app check and release workflow pinned to the same reviewed zen-workflows commit.
