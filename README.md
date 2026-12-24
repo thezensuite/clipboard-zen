@@ -91,9 +91,9 @@ For your own distribution, configure your own Sparkle key, bundle ID, feed and r
 
 Left-click opens clipboard history. Right-click or Control-click opens the menu. Press ⌘, from the panel or choose **Settings…**. Each settings session starts on **Clipboard** and ends with **System**. Press Escape to dismiss the panel without selecting anything.
 
-The app pins [ZenKit](https://github.com/thezensuite/zen-kit) in Swift Package Manager. Follow the [design conventions](https://github.com/thezensuite/zen-kit/blob/ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b/DESIGN.md) for shared controls and icon exports. Product behavior stays in this repository. See [ZenApp.json](ZenApp.json) and [the light and dark settings snapshots](Tests/References).
+The app pins [ZenKit](https://github.com/thezensuite/zen-kit) in Swift Package Manager. Follow the [design conventions](https://github.com/thezensuite/zen-kit/blob/4eb95e10f4e1dd7498ae991f3deb5f611bd3ff14/DESIGN.md) for shared controls and icon exports. Product behavior stays in this repository. See [ZenApp.json](ZenApp.json) and [the light and dark settings snapshots](Tests/References).
 
-Run `swift test` for the logic and offscreen UI tests. CI runs on macOS 15, 26 and 27. Each host renders synthetic views and compares its reviewed [reference set](https://github.com/thezensuite/zen-kit/blob/ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b/DESIGN.md#compatibility) when present. Run `python3 -B Tests/verify_app.py` after resolving dependencies to check metadata, the icon master and tracked text. [Device E2E](Tests/E2E.md) is separate.
+Run `swift test` for the logic and offscreen UI tests. CI runs on macOS 15, 26 and 27. Each host renders synthetic views and compares its reviewed [reference set](https://github.com/thezensuite/zen-kit/blob/4eb95e10f4e1dd7498ae991f3deb5f611bd3ff14/DESIGN.md#compatibility) when present. Run `python3 -B Tests/verify_app.py` after resolving dependencies to check metadata, the icon master and tracked text. [Device E2E](Tests/E2E.md) is separate.
 
 ### App identity
 
@@ -129,3 +129,7 @@ Use the full ZenKit revision in Package.swift across all feature dependencies un
 New builds produce one universal DMG for Apple silicon and Intel Macs.
 Earlier downloads with `-arm64.dmg` require Apple silicon. The minimum macOS
 version and existing update feed are unchanged.
+
+### Optional product events
+
+This build does not enable product events. If explicitly configured, ClipboardZen reports a verified action directly through ZenKit with a standalone or plug-in label. Standalone launch is a separate event. The shared random ID comes from the signed host's local Keychain group. The legacy Suite notification path is mutually exclusive with direct delivery. See [ZenKit configuration](https://github.com/thezensuite/zen-kit/blob/4eb95e10f4e1dd7498ae991f3deb5f611bd3ff14/PRODUCT_EVENTS.md).

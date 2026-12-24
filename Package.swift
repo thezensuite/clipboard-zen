@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [.library(name: "ClipboardModule", targets: ["ClipboardModule"])],
     dependencies: [
-        .package(url: "https://github.com/thezensuite/zen-kit.git", revision: "ecd4b0d5fe8db76eda55b4eb88c61ca8e301ee9b")
+        .package(url: "https://github.com/thezensuite/zen-kit.git", revision: "4eb95e10f4e1dd7498ae991f3deb5f611bd3ff14")
     ],
     targets: [
         .target(name: "History", path: "Sources/Core"),
@@ -14,6 +14,7 @@ let package = Package(
             name: "ClipboardModule",
             dependencies: [
                 "History",
+                .product(name: "ZenProductEvents", package: "zen-kit"),
                 .product(name: "ZenModule", package: "zen-kit"),
                 .product(name: "ZenCompatibility", package: "zen-kit"),
                 .product(name: "ZenSystem", package: "zen-kit"),
