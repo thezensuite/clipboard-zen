@@ -47,6 +47,7 @@ final class Delegate: NSObject, ZenSession {
     var anchor = NSPoint.zero
 
     func start() {
+        if !demo && !context.services.isPreview { SuiteAction.start() }
         active = true
         if context.standalone {
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -197,7 +198,7 @@ final class Delegate: NSObject, ZenSession {
             model.pickerError = error
             return
         }
-        SuiteAction.completed(active && !context.standalone && !context.services.isPreview)
+        SuiteAction.completed(active && !context.services.isPreview)
         let count = NSPasteboard.general.changeCount
         panel.orderOut(nil)
         guard let destination = target else {
@@ -244,6 +245,7 @@ final class Delegate: NSObject, ZenSession {
     }
 
     func stop() async {
+        SuiteAction.stop()
         active = false
         feedback.dismiss()
         timer?.invalidate()
