@@ -28,6 +28,7 @@ jobs:
       - name: Announce an existing signed asset using a short-lived GitHub identity
         env:
           GH_TOKEN: ${{ github.token }}
+          REGISTRY_ORIGIN: ${{ vars.ZEN_REGISTRY_ORIGIN }}
           SOURCE_RUN: ${{ github.event.workflow_run.id }}
         shell: python
         run: |
@@ -64,6 +65,11 @@ jobs:
               {struct.unpack_from(">I", binary, offset)[0] for offset in (8, 28)} != {0x01000007, 0x0100000c}):
               raise SystemExit("Expected a universal API 1 plugin")
           endpoint = "https://thezensuite.com/hooks/plugin"
+          # Keep the signed audience stable across the hosting change.
+          origin = os.getenv("REGISTRY_ORIGIN", "")
+          if origin and not re.fullmatch(r"https://[a-z0-9]{20}\.supabase\.co", origin):
+              raise SystemExit("Invalid registry origin")
+          target = origin + "/functions/v1/zen-registry/hooks/plugin" if origin else endpoint
           audience = "/".join([endpoint, "universal", "clipboard-zen", tag[1:], item["digest"][7:]])
           url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&" + urllib.parse.urlencode({"audience":audience})
           def send(url, token, method):
@@ -74,7 +80,7 @@ jobs:
               return urllib.request.build_opener(handler).open(request, timeout=30)
           with send(url, os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"], "GET") as response:
               identity = json.load(response)["value"]
-          with send(endpoint, identity, "POST") as response:
+          with send(target, identity, "POST") as response:
               if response.status != 204:
                   raise SystemExit("Registry rejected the announcement")
           print("Verified publication", asset)
