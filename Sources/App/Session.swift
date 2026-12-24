@@ -197,6 +197,7 @@ final class Delegate: NSObject, ZenSession {
             model.pickerError = error
             return
         }
+        SuiteAction.completed(active && !context.standalone && !context.services.isPreview)
         let count = NSPasteboard.general.changeCount
         panel.orderOut(nil)
         guard let destination = target else {
